@@ -22,6 +22,10 @@ public final class PreferencesStore: ObservableObject {
         static let thumbnailMaxWidth = "gnometab.thumbnailMaxWidth"
         static let showWindowCountBadge = "gnometab.showWindowCountBadge"
         static let hoverSelectsItem = "gnometab.hoverSelectsItem"
+        static let windowTilingEnabled = "gnometab.windowTilingEnabled"
+        static let superTilingModifier = "gnometab.superTilingModifier"
+        static let thirdsTilingModifier = "gnometab.thirdsTilingModifier"
+        static let tilingGap = "gnometab.tilingGap"
     }
 
     @Published public var triggerModifier: TriggerModifier {
@@ -76,6 +80,22 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(hoverSelectsItem, forKey: Keys.hoverSelectsItem) }
     }
 
+    @Published public var windowTilingEnabled: Bool {
+        didSet { defaults.set(windowTilingEnabled, forKey: Keys.windowTilingEnabled) }
+    }
+
+    @Published public var superTilingModifier: TilingModifier {
+        didSet { defaults.set(superTilingModifier.rawValue, forKey: Keys.superTilingModifier) }
+    }
+
+    @Published public var thirdsTilingModifier: TilingModifier {
+        didSet { defaults.set(thirdsTilingModifier.rawValue, forKey: Keys.thirdsTilingModifier) }
+    }
+
+    @Published public var tilingGap: Double {
+        didSet { defaults.set(tilingGap, forKey: Keys.tilingGap) }
+    }
+
     @Published public var launchAtLogin: Bool = false
 
     public init(defaults: UserDefaults = .standard) {
@@ -98,6 +118,12 @@ public final class PreferencesStore: ObservableObject {
         self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 270
         self.showWindowCountBadge = defaults.object(forKey: Keys.showWindowCountBadge) as? Bool ?? false
         self.hoverSelectsItem = defaults.object(forKey: Keys.hoverSelectsItem) as? Bool ?? true
+        self.windowTilingEnabled = defaults.object(forKey: Keys.windowTilingEnabled) as? Bool ?? true
+        self.superTilingModifier = defaults.string(forKey: Keys.superTilingModifier)
+            .flatMap(TilingModifier.init(rawValue:)) ?? .command
+        self.thirdsTilingModifier = defaults.string(forKey: Keys.thirdsTilingModifier)
+            .flatMap(TilingModifier.init(rawValue:)) ?? .option
+        self.tilingGap = defaults.object(forKey: Keys.tilingGap) as? Double ?? 0
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             self.launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -135,5 +161,9 @@ public final class PreferencesStore: ObservableObject {
         thumbnailMaxWidth = 270
         showWindowCountBadge = false
         hoverSelectsItem = true
+        windowTilingEnabled = true
+        superTilingModifier = .command
+        thirdsTilingModifier = .option
+        tilingGap = 0
     }
 }

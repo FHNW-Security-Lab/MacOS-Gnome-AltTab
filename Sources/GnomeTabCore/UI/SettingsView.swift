@@ -24,6 +24,11 @@ public struct SettingsView: View {
                     Label("Shortcuts", systemImage: "command")
                 }
 
+            tilingTab
+                .tabItem {
+                    Label("Tiling", systemImage: "rectangle.split.3x1")
+                }
+
             appearanceTab
                 .tabItem {
                     Label("Appearance", systemImage: "paintbrush")
@@ -34,7 +39,7 @@ public struct SettingsView: View {
                     Label("Permissions", systemImage: "lock.shield")
                 }
         }
-        .frame(width: 520, height: 420)
+        .frame(width: 540, height: 440)
     }
 
     private var generalTab: some View {
@@ -83,6 +88,59 @@ public struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding(.bottom, 8)
+    }
+
+    private var tilingTab: some View {
+        Form {
+            Section("GNOME Window Tiling") {
+                Toggle("Enable global window tiling shortcuts", isOn: $preferences.windowTilingEnabled)
+
+                Picker("Halves / Maximize / Restore Modifier", selection: $preferences.superTilingModifier) {
+                    ForEach(TilingModifier.allCases) { mod in
+                        Text(mod.displayName).tag(mod)
+                    }
+                }
+                .disabled(!preferences.windowTilingEnabled)
+
+                Picker("Thirds Modifier (1 / 2 / 3)", selection: $preferences.thirdsTilingModifier) {
+                    ForEach(TilingModifier.allCases) { mod in
+                        Text(mod.displayName).tag(mod)
+                    }
+                }
+                .disabled(!preferences.windowTilingEnabled)
+
+                HStack {
+                    Text("Window Gap")
+                    Slider(value: $preferences.tilingGap, in: 0...16, step: 2)
+                        .disabled(!preferences.windowTilingEnabled)
+                    Text("\(Int(preferences.tilingGap)) pt")
+                        .monospacedDigit()
+                        .frame(width: 44, alignment: .trailing)
+                }
+            }
+
+            Section("Active Shortcuts") {
+                shortcutRow("Left Half", "\(preferences.superTilingModifier.symbol) + ←")
+                shortcutRow("Right Half", "\(preferences.superTilingModifier.symbol) + →")
+                shortcutRow("Maximize (Fill Screen)", "\(preferences.superTilingModifier.symbol) + ↑")
+                shortcutRow("Restore Original Size", "\(preferences.superTilingModifier.symbol) + ↓")
+                shortcutRow("Left Third", "\(preferences.thirdsTilingModifier.symbol) + 1")
+                shortcutRow("Middle Third", "\(preferences.thirdsTilingModifier.symbol) + 2")
+                shortcutRow("Right Third", "\(preferences.thirdsTilingModifier.symbol) + 3")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func shortcutRow(_ label: String, _ keys: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(keys)
+                .font(.system(.callout, design: .monospaced))
+                .foregroundColor(.secondary)
+        }
     }
 
     private var appearanceTab: some View {

@@ -98,6 +98,54 @@ public enum SwitcherAppearance: String, CaseIterable, Codable, Identifiable, Sen
     }
 }
 
+/// Modifier key combination used for GNOME-style window tiling shortcuts.
+public enum TilingModifier: String, CaseIterable, Codable, Identifiable, Sendable {
+    case command = "command"
+    case option = "option"
+    case controlOption = "controlOption"
+    case controlCommand = "controlCommand"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .command: return "Super / Command (⌘)"
+        case .option: return "Alt / Option (⌥)"
+        case .controlOption: return "Control + Option (⌃⌥)"
+        case .controlCommand: return "Control + Command (⌃⌘)"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .command: return "⌘"
+        case .option: return "⌥"
+        case .controlOption: return "⌃⌥"
+        case .controlCommand: return "⌃⌘"
+        }
+    }
+
+    public var cgEventFlags: CGEventFlags {
+        switch self {
+        case .command: return .maskCommand
+        case .option: return .maskAlternate
+        case .controlOption: return [.maskControl, .maskAlternate]
+        case .controlCommand: return [.maskControl, .maskCommand]
+        }
+    }
+}
+
+/// Window tiling and sizing actions triggered via global shortcuts.
+public enum WindowTileAction: String, CaseIterable, Equatable, Sendable {
+    case leftHalf
+    case rightHalf
+    case maximize
+    case restore
+    case leftThird
+    case middleThird
+    case rightThird
+}
+
 /// Represents a single macOS window belonging to an application.
 public struct WindowItem: Identifiable, Equatable {
     public let id: String

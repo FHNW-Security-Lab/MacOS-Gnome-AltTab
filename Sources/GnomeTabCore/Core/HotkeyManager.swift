@@ -20,6 +20,7 @@ public enum HotkeyAction: Equatable {
     case closeSelectedWindow
     case toggleHideSelectedApp
     case toggleMinimizeSelectedWindow
+    case tileFocusedWindow(WindowTileAction)
 }
 
 /// Global CGEventTap interceptor handling Option/Command/Control + Tab / ` and switcher navigation keys.
@@ -32,6 +33,7 @@ public final class HotkeyManager {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var activeSessionModifier: TriggerModifier?
+    private var consumedTilingKeyCodes = Set<Int64>()
 
     public private(set) var isRunning: Bool = false
 
@@ -48,6 +50,12 @@ public final class HotkeyManager {
         static let rightArrow: Int64 = Int64(kVK_RightArrow)   // 124
         static let downArrow: Int64 = Int64(kVK_DownArrow)     // 125
         static let upArrow: Int64 = Int64(kVK_UpArrow)         // 126
+        static let key1: Int64 = Int64(kVK_ANSI_1)             // 18
+        static let key2: Int64 = Int64(kVK_ANSI_2)             // 19
+        static let key3: Int64 = Int64(kVK_ANSI_3)             // 20
+        static let keypad1: Int64 = Int64(kVK_ANSI_Keypad1)    // 83
+        static let keypad2: Int64 = Int64(kVK_ANSI_Keypad2)    // 84
+        static let keypad3: Int64 = Int64(kVK_ANSI_Keypad3)    // 85
         static let keyQ: Int64 = Int64(kVK_ANSI_Q)             // 12
         static let keyW: Int64 = Int64(kVK_ANSI_W)             // 13
         static let keyH: Int64 = Int64(kVK_ANSI_H)             // 4
@@ -123,6 +131,7 @@ public final class HotkeyManager {
             eventTap = nil
         }
         activeSessionModifier = nil
+        consumedTilingKeyCodes.removeAll()
         isRunning = false
     }
 
@@ -161,8 +170,11 @@ public final class HotkeyManager {
             return Unmanaged.passUnretained(event)
         }
 
-        // 2. Suppress stray keyUp events for keys consumed while switcher is open.
+        // 2. Suppress stray keyUp events for keys consumed while switcher is open or by window tiling.
         if type == .keyUp {
+            if consumedTilingKeyCodes.remove(keyCode) != nil {
+                return nil
+            }
             if isOpen && isConsumedNavigationKey(keyCode) {
                 return nil
             }
@@ -175,7 +187,7 @@ public final class HotkeyManager {
 
         let hasShift = flags.contains(.maskShift)
 
-        // 3. When switcher is CLOSED, listen for trigger modifier + Tab or key-above-Tab.
+        // 3. When switcher is CLOSED, listen for trigger modifier + Tab / key-above-Tab and window tiling hotkeys.
         if !isOpen {
             if let matchedModifier = matchingTriggerModifier(for: flags) {
                 if keyCode == KeyCode.tab {
@@ -188,6 +200,15 @@ public final class HotkeyManager {
                     onAction(.openCurrentAppWindows(reverse: hasShift, modifier: matchedModifier))
                     return nil
                 }
+            }
+
+            if preferences.windowTilingEnabled, let tileAction = matchingTileAction(keyCode: keyCode, flags: flags) {
+                consumedTilingKeyCodes.insert(keyCode)
+                let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+                if !isRepeat {
+                    onAction(.tileFocusedWindow(tileAction))
+                }
+                return nil
             }
             return Unmanaged.passUnretained(event)
         }
@@ -249,6 +270,34 @@ public final class HotkeyManager {
 
         if preferences.alsoInterceptCommandTab && primary != .command && activeRelevant == .maskCommand {
             return .command
+        }
+
+        return nil
+    }
+
+    /// Matches global GNOME window tiling shortcuts (Super+Arrows for halves/maximize/restore, Alt+1/2/3 for thirds).
+    /// Requires exact modifier match including Shift absence so text-selection shortcuts like Cmd+Shift+Left pass through.
+    private func matchingTileAction(keyCode: Int64, flags: CGEventFlags) -> WindowTileAction? {
+        let exactModifierMask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
+        let activeModifiers = flags.intersection(exactModifierMask)
+
+        if activeModifiers == preferences.superTilingModifier.cgEventFlags {
+            switch keyCode {
+            case KeyCode.leftArrow: return .leftHalf
+            case KeyCode.rightArrow: return .rightHalf
+            case KeyCode.upArrow: return .maximize
+            case KeyCode.downArrow: return .restore
+            default: break
+            }
+        }
+
+        if activeModifiers == preferences.thirdsTilingModifier.cgEventFlags {
+            switch keyCode {
+            case KeyCode.key1, KeyCode.keypad1: return .leftThird
+            case KeyCode.key2, KeyCode.keypad2: return .middleThird
+            case KeyCode.key3, KeyCode.keypad3: return .rightThird
+            default: break
+            }
         }
 
         return nil

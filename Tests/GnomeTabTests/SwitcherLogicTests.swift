@@ -374,4 +374,85 @@ struct SwitcherLogicTests {
         state.selectedWindowIndex = 1
         try renderToPNG(filename: "preview_window_mode.png")
     }
+
+    @Test("Window tiling halves, maximize, and thirds cover visible screen seamlessly")
+    func windowTilingGeometryIsExact() {
+        // Odd width (1441) verifies zero 1px gaps on halves and thirds
+        let visible = CGRect(x: 0, y: 25, width: 1441, height: 815)
+
+        let maxRect = WindowTilingGeometry.targetRect(for: .maximize, in: visible, gap: 0)
+        #expect(maxRect == visible)
+
+        let leftHalf = WindowTilingGeometry.targetRect(for: .leftHalf, in: visible, gap: 0)
+        let rightHalf = WindowTilingGeometry.targetRect(for: .rightHalf, in: visible, gap: 0)
+        #expect(leftHalf.minX == visible.minX)
+        #expect(leftHalf.maxX == rightHalf.minX)
+        #expect(rightHalf.maxX == visible.maxX)
+        #expect(leftHalf.height == visible.height)
+        #expect(rightHalf.height == visible.height)
+
+        let leftThird = WindowTilingGeometry.targetRect(for: .leftThird, in: visible, gap: 0)
+        let midThird = WindowTilingGeometry.targetRect(for: .middleThird, in: visible, gap: 0)
+        let rightThird = WindowTilingGeometry.targetRect(for: .rightThird, in: visible, gap: 0)
+        #expect(leftThird.minX == visible.minX)
+        #expect(leftThird.maxX == midThird.minX)
+        #expect(midThird.maxX == rightThird.minX)
+        #expect(rightThird.maxX == visible.maxX)
+
+        // Verify non-zero gap preserves exact outer and inner margins
+        let g: CGFloat = 10
+        let leftG = WindowTilingGeometry.targetRect(for: .leftThird, in: visible, gap: g)
+        let midG = WindowTilingGeometry.targetRect(for: .middleThird, in: visible, gap: g)
+        let rightG = WindowTilingGeometry.targetRect(for: .rightThird, in: visible, gap: g)
+        #expect(leftG.minX == visible.minX + g)
+        #expect(midG.minX - leftG.maxX == g)
+        #expect(rightG.minX - midG.maxX == g)
+        #expect(rightG.maxX == visible.maxX - g)
+    }
+
+    @Test("AppKit to Accessibility coordinate conversion handles multi-monitor arrangements")
+    func multiMonitorCoordinateConversion() {
+        let primaryHeight: CGFloat = 900
+
+        // Primary display (1440x900) with 25pt menu bar and 60pt Dock -> visibleFrame y=60, h=815
+        let primaryVisible = CGRect(x: 0, y: 60, width: 1440, height: 815)
+        let primaryAX = WindowTilingGeometry.appKitToAX(primaryVisible, primaryScreenHeight: primaryHeight)
+        #expect(primaryAX == CGRect(x: 0, y: 25, width: 1440, height: 815))
+        #expect(WindowTilingGeometry.axToAppKit(primaryAX, primaryScreenHeight: primaryHeight) == primaryVisible)
+
+        // Secondary display stacked ABOVE primary (1920x1080 at y=900..1980, 25pt menu bar -> visible y=900, h=1055)
+        let upperVisible = CGRect(x: 0, y: 900, width: 1920, height: 1055)
+        let upperAX = WindowTilingGeometry.appKitToAX(upperVisible, primaryScreenHeight: primaryHeight)
+        #expect(upperAX == CGRect(x: 0, y: -1055, width: 1920, height: 1055))
+        #expect(WindowTilingGeometry.axToAppKit(upperAX, primaryScreenHeight: primaryHeight) == upperVisible)
+    }
+
+    @Test("WindowFrameHistory preserves original size across chained tiles and restores on Super+Down")
+    func frameHistoryRestoresOriginalFrameCorrectly() {
+        let history = WindowFrameHistory()
+        let visible = CGRect(x: 0, y: 25, width: 1440, height: 815)
+        let original = CGRect(x: 180, y: 120, width: 900, height: 600)
+        let leftHalf = WindowTilingGeometry.targetRect(for: .leftHalf, in: visible)
+        let maximized = WindowTilingGeometry.targetRect(for: .maximize, in: visible)
+
+        // 1. Tile normal window to Left Half -> saves original frame
+        history.willTile(windowID: 42, currentFrame: original, to: leftHalf)
+
+        // 2. Chain directly to Maximize -> must NOT overwrite original with leftHalf
+        history.willTile(windowID: 42, currentFrame: leftHalf, to: maximized)
+
+        // 3. Super+Down restores exact original frame
+        let restored = history.consumeRestoreFrame(for: 42, currentFrame: maximized, visibleAXRect: visible)
+        #expect(restored == original)
+
+        // 4. Subsequent Super+Down on already-restored small window returns nil
+        let secondRestore = history.consumeRestoreFrame(for: 42, currentFrame: original, visibleAXRect: visible)
+        #expect(secondRestore == nil)
+
+        // 5. Super+Down on a previously untracked maximized window falls back to centered floating rect
+        let fallback = history.consumeRestoreFrame(for: 99, currentFrame: maximized, visibleAXRect: visible)
+        #expect(fallback != nil)
+        #expect(fallback!.width < visible.width)
+        #expect(fallback!.height < visible.height)
+    }
 }

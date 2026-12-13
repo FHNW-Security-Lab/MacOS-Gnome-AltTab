@@ -10,6 +10,7 @@ public final class SwitcherController {
     public let mruTracker: MRUTracker
     public let thumbnailService: ThumbnailCaptureService
     public let discovery: WindowDiscovery
+    public let windowTiler: WindowTiler
 
     public var onShowOverlay: ((NSScreen) -> Void)?
     public var onHideOverlay: (() -> Void)?
@@ -23,7 +24,8 @@ public final class SwitcherController {
         preferences: PreferencesStore = .shared,
         permissions: PermissionsManager = .shared,
         mruTracker: MRUTracker = MRUTracker(),
-        thumbnailService: ThumbnailCaptureService = ThumbnailCaptureService()
+        thumbnailService: ThumbnailCaptureService = ThumbnailCaptureService(),
+        windowTiler: WindowTiler = WindowTiler()
     ) {
         self.state = state
         self.preferences = preferences
@@ -31,6 +33,7 @@ public final class SwitcherController {
         self.mruTracker = mruTracker
         self.thumbnailService = thumbnailService
         self.discovery = WindowDiscovery(mruTracker: mruTracker, thumbnailCache: thumbnailService.cache)
+        self.windowTiler = windowTiler
 
         // Proactively cache screenshots of active windows whenever focus changes so minimized/other-Space windows have previews.
         self.mruTracker.onWindowFocusChanged = { [weak self] previousWID, currentWID in
@@ -83,7 +86,14 @@ public final class SwitcherController {
             toggleHideSelectedApp()
         case .toggleMinimizeSelectedWindow:
             toggleMinimizeSelectedWindow()
+        case .tileFocusedWindow(let tileAction):
+            tileFocusedWindow(tileAction)
         }
+    }
+
+    /// Tiles, maximizes, or restores the currently focused window using the configured gap.
+    public func tileFocusedWindow(_ action: WindowTileAction) {
+        windowTiler.perform(action, gap: CGFloat(preferences.tilingGap))
     }
 
     /// Opens the switcher in sticky interactive mode (e.g. from the menu bar item).

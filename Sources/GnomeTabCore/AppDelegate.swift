@@ -15,6 +15,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     private var shortcutStatusMenuItem: NSMenuItem?
+    private var tilingToggleMenuItem: NSMenuItem?
     private var permissionStatusMenuItem: NSMenuItem?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,9 +49,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         preferences.$triggerModifier
-            .combineLatest(preferences.$alsoInterceptCommandTab)
+            .combineLatest(preferences.$alsoInterceptCommandTab, preferences.$windowTilingEnabled)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.updateStatusMenu()
             }
             .store(in: &cancellables)
@@ -143,6 +144,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         triggerSubmenuItem.submenu = triggerMenu
         menu.addItem(triggerSubmenuItem)
 
+        let tilingToggle = NSMenuItem(title: "Window Tiling Shortcuts", action: #selector(toggleWindowTiling), keyEquivalent: "")
+        tilingToggle.target = self
+        self.tilingToggleMenuItem = tilingToggle
+        menu.addItem(tilingToggle)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -179,6 +185,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.state = (raw == preferences.triggerModifier.rawValue) ? .on : .off
             }
         }
+
+        tilingToggleMenuItem?.state = preferences.windowTilingEnabled ? .on : .off
+    }
+
+    @objc private func toggleWindowTiling() {
+        preferences.windowTilingEnabled.toggle()
+        updateStatusMenu()
     }
 
     @objc private func showSwitcherFromMenu() {
@@ -219,7 +232,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 440),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

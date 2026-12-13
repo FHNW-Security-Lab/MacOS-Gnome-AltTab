@@ -12,13 +12,19 @@
   - `←` / `→`: Navigate apps (top bar) or windows (preview tray).
   - `Q` / `W` / `H` / `M`: Quit selected app, close highlighted window, hide app, or minimize window while the switcher is open.
   - `Esc`: Cancel without switching; releasing the modifier key (or clicking any app/window) switches immediately.
+- **GNOME Window Tiling**:
+  - `⌘ Super + ←` / `⌘ Super + →`: Snap active window to the left or right half of the screen.
+  - `⌘ Super + ↑`: Maximize active window to fill the visible screen (not macOS native Full Screen Spaces).
+  - `⌘ Super + ↓`: Restore window back to its previous size and position.
+  - `⌥ Alt + 1` / `⌥ Alt + 2` / `⌥ Alt + 3`: Snap active window to the left, middle, or right third of the screen.
+  - All modifiers and optional window gaps are configurable under **Settings → Tiling**.
 - **Instant & Lightweight**: Caches thumbnails on window focus changes (so minimized and other-Space windows keep crisp previews) and refreshes live screenshots asynchronously without blocking the overlay.
 
 ## Download (Prebuilt Release)
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.0.0-macos-arm64.dmg` (or `GnomeTab-v1.0.0-macos-arm64.zip`).
+1. Download `GnomeTab-v1.1.0-macos-arm64.dmg` (or `GnomeTab-v1.1.0-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash
