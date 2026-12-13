@@ -26,6 +26,11 @@ public final class PreferencesStore: ObservableObject {
         static let superTilingModifier = "gnometab.superTilingModifier"
         static let thirdsTilingModifier = "gnometab.thirdsTilingModifier"
         static let tilingGap = "gnometab.tilingGap"
+        static let scrollReverserEnabled = "gnometab.scrollReverserEnabled"
+        static let reverseMouseScroll = "gnometab.reverseMouseScroll"
+        static let reverseTrackpadScroll = "gnometab.reverseTrackpadScroll"
+        static let reverseVerticalScroll = "gnometab.reverseVerticalScroll"
+        static let reverseHorizontalScroll = "gnometab.reverseHorizontalScroll"
         static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
 
@@ -97,6 +102,26 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(tilingGap, forKey: Keys.tilingGap) }
     }
 
+    @Published public var scrollReverserEnabled: Bool {
+        didSet { defaults.set(scrollReverserEnabled, forKey: Keys.scrollReverserEnabled) }
+    }
+
+    @Published public var reverseMouseScroll: Bool {
+        didSet { defaults.set(reverseMouseScroll, forKey: Keys.reverseMouseScroll) }
+    }
+
+    @Published public var reverseTrackpadScroll: Bool {
+        didSet { defaults.set(reverseTrackpadScroll, forKey: Keys.reverseTrackpadScroll) }
+    }
+
+    @Published public var reverseVerticalScroll: Bool {
+        didSet { defaults.set(reverseVerticalScroll, forKey: Keys.reverseVerticalScroll) }
+    }
+
+    @Published public var reverseHorizontalScroll: Bool {
+        didSet { defaults.set(reverseHorizontalScroll, forKey: Keys.reverseHorizontalScroll) }
+    }
+
     @Published public var launchAtLogin: Bool = false
 
     public init(defaults: UserDefaults = .standard) {
@@ -125,6 +150,11 @@ public final class PreferencesStore: ObservableObject {
         self.thirdsTilingModifier = defaults.string(forKey: Keys.thirdsTilingModifier)
             .flatMap(TilingModifier.init(rawValue:)) ?? .option
         self.tilingGap = defaults.object(forKey: Keys.tilingGap) as? Double ?? 0
+        self.scrollReverserEnabled = defaults.object(forKey: Keys.scrollReverserEnabled) as? Bool ?? false
+        self.reverseMouseScroll = defaults.object(forKey: Keys.reverseMouseScroll) as? Bool ?? true
+        self.reverseTrackpadScroll = defaults.object(forKey: Keys.reverseTrackpadScroll) as? Bool ?? false
+        self.reverseVerticalScroll = defaults.object(forKey: Keys.reverseVerticalScroll) as? Bool ?? true
+        self.reverseHorizontalScroll = defaults.object(forKey: Keys.reverseHorizontalScroll) as? Bool ?? false
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
@@ -171,6 +201,11 @@ public final class PreferencesStore: ObservableObject {
         superTilingModifier = .option
         thirdsTilingModifier = .option
         tilingGap = 0
+        scrollReverserEnabled = false
+        reverseMouseScroll = true
+        reverseTrackpadScroll = false
+        reverseVerticalScroll = true
+        reverseHorizontalScroll = false
         setLaunchAtLogin(true)
     }
 }

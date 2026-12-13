@@ -556,4 +556,67 @@ struct SwitcherLogicTests {
             everOnscreenIDs: everOnscreen
         ))
     }
+
+    @Test("ScrollReverser classifies mouse vs trackpad accurately and reverses CGEvent deltas in-place")
+    func scrollReverserClassificationAndDeltaReversal() throws {
+        // 1. Device classification
+        #expect(ScrollReverserConfig.classify(isContinuous: false, scrollPhase: 0, momentumPhase: 0) == .mouse)
+        #expect(ScrollReverserConfig.classify(isContinuous: true, scrollPhase: 0, momentumPhase: 0) == .mouse)
+        #expect(ScrollReverserConfig.classify(isContinuous: true, scrollPhase: 2, momentumPhase: 0) == .trackpad)
+        #expect(ScrollReverserConfig.classify(isContinuous: true, scrollPhase: 0, momentumPhase: 2) == .trackpad)
+
+        // 2. Default opt-in preference checks
+        let prefs = makePreferences()
+        #expect(prefs.scrollReverserEnabled == false)
+        #expect(prefs.reverseMouseScroll == true)
+        #expect(prefs.reverseTrackpadScroll == false)
+        #expect(prefs.reverseVerticalScroll == true)
+        #expect(prefs.reverseHorizontalScroll == false)
+
+        let disabledCfg = ScrollReverserConfig(preferences: prefs)
+        #expect(!disabledCfg.shouldReverse(device: .mouse))
+        #expect(!disabledCfg.shouldReverse(device: .trackpad))
+
+        prefs.scrollReverserEnabled = true
+        let mouseOnlyCfg = ScrollReverserConfig(preferences: prefs)
+        #expect(mouseOnlyCfg.shouldReverse(device: .mouse))
+        #expect(!mouseOnlyCfg.shouldReverse(device: .trackpad))
+
+        prefs.reverseMouseScroll = false
+        prefs.reverseTrackpadScroll = true
+        let trackpadOnlyCfg = ScrollReverserConfig(preferences: prefs)
+        #expect(!trackpadOnlyCfg.shouldReverse(device: .mouse))
+        #expect(trackpadOnlyCfg.shouldReverse(device: .trackpad))
+
+        // 3. In-place CGEvent scroll delta reversal preserves smooth pixel precision
+        let scrollEvent = try #require(CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: .pixel,
+            wheelCount: 2,
+            wheel1: 3,
+            wheel2: -2,
+            wheel3: 0
+        ))
+        scrollEvent.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: 3)
+        scrollEvent.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: 12.5)
+        scrollEvent.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: 14)
+        scrollEvent.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: -2)
+        scrollEvent.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: -8.25)
+        scrollEvent.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: -9)
+
+        // Reverse vertical only
+        ScrollReverser.reverseDeltas(in: scrollEvent, reverseVertical: true, reverseHorizontal: false)
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1) == -3)
+        #expect(abs(scrollEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) - (-12.5)) < 0.01)
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -14)
+        // Horizontal unchanged
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -2)
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -9)
+
+        // Reverse horizontal only
+        ScrollReverser.reverseDeltas(in: scrollEvent, reverseVertical: false, reverseHorizontal: true)
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2) == 2)
+        #expect(abs(scrollEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) - 8.25) < 0.01)
+        #expect(scrollEvent.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 9)
+    }
 }

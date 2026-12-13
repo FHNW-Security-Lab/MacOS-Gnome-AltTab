@@ -29,6 +29,11 @@ public struct SettingsView: View {
                     Label("Tiling", systemImage: "rectangle.split.3x1")
                 }
 
+            scrollingTab
+                .tabItem {
+                    Label("Scrolling", systemImage: "computermouse")
+                }
+
             appearanceTab
                 .tabItem {
                     Label("Appearance", systemImage: "paintbrush")
@@ -141,6 +146,60 @@ public struct SettingsView: View {
                 .font(.system(.callout, design: .monospaced))
                 .foregroundColor(.secondary)
         }
+    }
+
+    private var scrollingTab: some View {
+        let systemNatural = ScrollReverser.isSystemNaturalScrollingEnabled()
+        let trackpadNatural = preferences.scrollReverserEnabled && preferences.reverseTrackpadScroll ? !systemNatural : systemNatural
+        let mouseNatural = preferences.scrollReverserEnabled && preferences.reverseMouseScroll ? !systemNatural : systemNatural
+
+        return Form {
+            Section("Independent Mouse & Touchpad Scrolling") {
+                Toggle("Enable Scroll Reverser", isOn: $preferences.scrollReverserEnabled)
+
+                Text("Lets your trackpad (touchpad) and external mouse scroll in opposite directions — overcoming macOS's single shared Natural Scrolling toggle.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section("Devices to Reverse") {
+                Toggle("Reverse Mouse scroll wheel", isOn: $preferences.reverseMouseScroll)
+                    .disabled(!preferences.scrollReverserEnabled)
+
+                Toggle("Reverse Trackpad (Touchpad)", isOn: $preferences.reverseTrackpadScroll)
+                    .disabled(!preferences.scrollReverserEnabled)
+            }
+
+            Section("Axes") {
+                Toggle("Reverse Vertical scrolling", isOn: $preferences.reverseVerticalScroll)
+                    .disabled(!preferences.scrollReverserEnabled)
+
+                Toggle("Reverse Horizontal scrolling", isOn: $preferences.reverseHorizontalScroll)
+                    .disabled(!preferences.scrollReverserEnabled)
+            }
+
+            Section("Effective Direction") {
+                HStack {
+                    Text("macOS System Setting")
+                    Spacer()
+                    Text(systemNatural ? "Natural Scrolling ON" : "Natural Scrolling OFF")
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Text("Trackpad (Touchpad)")
+                    Spacer()
+                    Text(trackpadNatural ? "Natural" : "Traditional")
+                        .fontWeight(.medium)
+                }
+                HStack {
+                    Text("External Mouse")
+                    Spacer()
+                    Text(mouseNatural ? "Natural" : "Traditional")
+                        .fontWeight(.medium)
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 
     private var appearanceTab: some View {

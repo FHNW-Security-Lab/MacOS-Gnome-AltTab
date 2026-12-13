@@ -18,13 +18,15 @@
   - `⌥ Alt + ↓`: Restore window back to its previous size and position.
   - `⌥ Alt + 1` / `⌥ Alt + 2` / `⌥ Alt + 3`: Snap active window to the left, middle, or right third of the screen.
   - All modifiers (including `⌘ Super / Command`, `⌃⌥`, `⌃⌘`) and optional window gaps are configurable under **Settings → Tiling**.
+- **Scroll Reverser (Mouse ≠ Touchpad)**:
+  - Opt-in under **Settings → Scrolling** (or the menu bar) to reverse **Mouse** and **Trackpad (Touchpad)** independently — e.g. keep **Natural** scrolling on your MacBook trackpad while using **Traditional** scroll wheel direction on an external mouse, with per-axis vertical/horizontal toggles.
 - **Instant & Lightweight**: Caches thumbnails on window focus changes (so minimized and other-Space windows keep crisp previews) and refreshes live screenshots asynchronously without blocking the overlay.
 
 ## Download (Prebuilt Release)
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.1.5-macos-arm64.dmg` (or `GnomeTab-v1.1.5-macos-arm64.zip`).
+1. Download `GnomeTab-v1.2.0-macos-arm64.dmg` (or `GnomeTab-v1.2.0-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash

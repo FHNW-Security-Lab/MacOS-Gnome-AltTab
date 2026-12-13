@@ -9,6 +9,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var controller = SwitcherController(preferences: preferences, permissions: permissions)
 
     private var hotkeyManager: HotkeyManager?
+    private lazy var scrollReverser = ScrollReverser(preferences: preferences)
     private var switcherPanel: SwitcherPanel?
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
@@ -16,6 +17,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var shortcutStatusMenuItem: NSMenuItem?
     private var tilingToggleMenuItem: NSMenuItem?
+    private var scrollReverserToggleMenuItem: NSMenuItem?
     private var permissionStatusMenuItem: NSMenuItem?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,6 +33,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         permissions.onAccessibilityGranted = { [weak self] in
             guard let self else { return }
             self.hotkeyManager?.start()
+            self.scrollReverser.syncWithPreferences()
             self.controller.mruTracker.refreshAccessibilityObserver()
             self.controller.discovery.warmCacheAsync()
             self.updateStatusMenu()
@@ -45,6 +48,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if permissions.hasAccessibility {
             hotkeyManager?.start()
+            scrollReverser.syncWithPreferences()
         } else {
             // Open Settings -> Permissions cleanly on first launch so the user can grant Accessibility in one click.
             openSettingsWindow()
@@ -54,6 +58,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] enabled in
                 self?.switcherPanel?.setMouseInteractionEnabled(enabled)
+            }
+            .store(in: &cancellables)
+
+        preferences.$scrollReverserEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.scrollReverser.syncWithPreferences()
+                self?.updateStatusMenu()
             }
             .store(in: &cancellables)
 
@@ -68,6 +80,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         hotkeyManager?.stop()
+        scrollReverser.stop()
         controller.stopTracking()
         permissions.stopMonitoring()
     }
@@ -160,6 +173,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.tilingToggleMenuItem = tilingToggle
         menu.addItem(tilingToggle)
 
+        let scrollToggle = NSMenuItem(title: "Scroll Reverser (Mouse ≠ Trackpad)", action: #selector(toggleScrollReverser), keyEquivalent: "")
+        scrollToggle.target = self
+        self.scrollReverserToggleMenuItem = scrollToggle
+        menu.addItem(scrollToggle)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -198,10 +216,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         tilingToggleMenuItem?.state = preferences.windowTilingEnabled ? .on : .off
+        scrollReverserToggleMenuItem?.state = preferences.scrollReverserEnabled ? .on : .off
     }
 
     @objc private func toggleWindowTiling() {
         preferences.windowTilingEnabled.toggle()
+        updateStatusMenu()
+    }
+
+    @objc private func toggleScrollReverser() {
+        preferences.scrollReverserEnabled.toggle()
+        scrollReverser.syncWithPreferences()
         updateStatusMenu()
     }
 
