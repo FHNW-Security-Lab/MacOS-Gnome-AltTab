@@ -517,4 +517,43 @@ struct SwitcherLogicTests {
         #expect(controller.state.selectedWindowIndex == 0)
         #expect(controller.state.focusLevel == .apps)
     }
+
+    @Test("Ordered-out hidden ghost windows are excluded while verified other-Space windows are kept")
+    func offscreenGhostWindowsAreFilteredOut() {
+        let verifiedSpace2Window: CGWindowID = 52140
+        let teamsHiddenGhostWindow: CGWindowID = 52144
+        let everOnscreen: Set<CGWindowID> = [verifiedSpace2Window]
+
+        // Hidden/ordered-out ghost window (never onscreen, not fullscreen) must be excluded.
+        #expect(!WindowDiscovery.shouldIncludeOffscreenWindow(
+            windowID: teamsHiddenGhostWindow,
+            includeOtherSpaces: true,
+            isFullscreen: false,
+            everOnscreenIDs: everOnscreen
+        ))
+
+        // Genuine window previously seen onscreen on another Space must be included when enabled.
+        #expect(WindowDiscovery.shouldIncludeOffscreenWindow(
+            windowID: verifiedSpace2Window,
+            includeOtherSpaces: true,
+            isFullscreen: false,
+            everOnscreenIDs: everOnscreen
+        ))
+
+        // Native macOS Full Screen Space window is included even if not yet visited.
+        #expect(WindowDiscovery.shouldIncludeOffscreenWindow(
+            windowID: 77777,
+            includeOtherSpaces: true,
+            isFullscreen: true,
+            everOnscreenIDs: everOnscreen
+        ))
+
+        // Respects user setting when includeOtherSpaces is disabled.
+        #expect(!WindowDiscovery.shouldIncludeOffscreenWindow(
+            windowID: verifiedSpace2Window,
+            includeOtherSpaces: false,
+            isFullscreen: true,
+            everOnscreenIDs: everOnscreen
+        ))
+    }
 }

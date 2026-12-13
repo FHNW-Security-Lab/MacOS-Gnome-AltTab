@@ -145,8 +145,11 @@ public enum AccessibilityBridge {
 
             let acceptedSubrole: Bool
             switch subrole {
-            case kAXStandardWindowSubrole, "":
+            case kAXStandardWindowSubrole:
                 acceptedSubrole = true
+            case "":
+                // Untitled windows without AXStandardWindow subrole are typically hidden helper containers.
+                acceptedSubrole = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case kAXDialogSubrole:
                 // Allow real dialog windows (like Settings/Preferences) while rejecting tiny popovers.
                 acceptedSubrole = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&

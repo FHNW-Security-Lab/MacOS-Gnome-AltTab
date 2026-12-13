@@ -26,6 +26,7 @@ public final class WindowDiscovery {
     private let cacheLock = NSLock()
     private var cachedAXWindowsByPID: [pid_t: [AXWindowSnapshot]] = [:]
     private var cachedIconsByPID: [pid_t: NSImage] = [:]
+    private var everOnscreenWindowIDs = Set<CGWindowID>()
     private var hasWarmAXCache: Bool = false
 
     private let refreshQueue = DispatchQueue(label: "com.gnometab.discovery.ax", qos: .userInitiated)
@@ -36,8 +37,11 @@ public final class WindowDiscovery {
         self.thumbnailCache = thumbnailCache
     }
 
-    /// Pre-warms app icons and Accessibility window snapshots asynchronously in the background.
+    /// Pre-warms app icons, onscreen window tracking, and Accessibility window snapshots asynchronously in the background.
     public func warmCacheAsync(completion: (() -> Void)? = nil) {
+        // Seed verified onscreen window IDs even before the first Alt+Tab or when switching Spaces.
+        _ = updateVerifiedOnscreenWindows(from: fetchCGWindowRecords())
+
         guard AXIsProcessTrusted() else {
             completion?()
             return
@@ -138,6 +142,8 @@ public final class WindowDiscovery {
 
         // 1. Single fast WindowServer call (~1 ms) returning live z-order, onscreen status, bounds, titles across Spaces.
         let cgRecords = fetchCGWindowRecords()
+        let verifiedOnscreenIDs = updateVerifiedOnscreenWindows(from: cgRecords)
+
         var cgByWindowID: [CGWindowID: CGWindowRecord] = [:]
         cgByWindowID.reserveCapacity(cgRecords.count)
         var cgByPID: [pid_t: [CGWindowRecord]] = [:]
@@ -198,8 +204,15 @@ public final class WindowDiscovery {
                     }
 
                     let isOnOtherSpace = !ax.isMinimized && !app.isHidden && (cgMatch != nil && cgMatch?.isOnscreen == false)
-                    if isOnOtherSpace && !preferences.includeOtherSpacesWindows {
-                        continue
+                    if isOnOtherSpace {
+                        guard Self.shouldIncludeOffscreenWindow(
+                            windowID: ax.windowID,
+                            includeOtherSpaces: preferences.includeOtherSpacesWindows,
+                            isFullscreen: ax.isFullscreen,
+                            everOnscreenIDs: verifiedOnscreenIDs
+                        ) else {
+                            continue
+                        }
                     }
 
                     if ax.windowID != 0 {
@@ -239,18 +252,22 @@ public final class WindowDiscovery {
                         continue
                     }
 
-                    if hasAX {
-                        // Include either newly-opened onscreen windows OR titled off-Space windows.
-                        if !rec.isOnscreen {
-                            guard preferences.includeOtherSpacesWindows && !app.isHidden && !trimmedTitle.isEmpty else {
-                                continue
-                            }
-                        } else if trimmedTitle.isEmpty && !(axByPID[pid]?.isEmpty ?? true) {
-                            // Skip untitled onscreen helper/overlay windows when AX already enumerated real windows for this app.
+                    if !rec.isOnscreen {
+                        // Reject hidden/ordered-out background windows (e.g. Teams 800x600 or Electron 500x500 backing windows)
+                        // that were never actually onscreen; only keep verified windows from other Mission Control Spaces.
+                        guard !app.isHidden,
+                              !trimmedTitle.isEmpty,
+                              Self.shouldIncludeOffscreenWindow(
+                                  windowID: rec.windowID,
+                                  includeOtherSpaces: preferences.includeOtherSpacesWindows,
+                                  isFullscreen: false,
+                                  everOnscreenIDs: verifiedOnscreenIDs
+                              ) else {
                             continue
                         }
-                    } else {
-                        if !rec.isOnscreen && trimmedTitle.isEmpty { continue }
+                    } else if hasAX && trimmedTitle.isEmpty && !(axByPID[pid]?.isEmpty ?? true) {
+                        // Skip untitled onscreen helper/overlay windows when AX already enumerated real windows for this app.
+                        continue
                     }
 
                     seenWindowIDs.insert(rec.windowID)
@@ -314,6 +331,37 @@ public final class WindowDiscovery {
         }
 
         return Self.sortAppGroups(groups, cgRecords: cgRecords)
+    }
+
+    /// Pure predicate deciding whether a non-minimized, non-hidden, currently off-screen window
+    /// is a genuine other-Space window rather than an ordered-out hidden helper/backing window.
+    public static func shouldIncludeOffscreenWindow(
+        windowID: CGWindowID,
+        includeOtherSpaces: Bool,
+        isFullscreen: Bool,
+        everOnscreenIDs: Set<CGWindowID>
+    ) -> Bool {
+        guard includeOtherSpaces else { return false }
+        if isFullscreen { return true }
+        return windowID != 0 && everOnscreenIDs.contains(windowID)
+    }
+
+    private func updateVerifiedOnscreenWindows(from records: [CGWindowRecord]) -> Set<CGWindowID> {
+        var liveIDs = Set<CGWindowID>()
+        liveIDs.reserveCapacity(records.count)
+
+        cacheLock.lock()
+        for rec in records {
+            liveIDs.insert(rec.windowID)
+            if rec.isOnscreen && rec.layer == 0 && rec.alpha > 0.01 && rec.bounds.width >= 100 && rec.bounds.height >= 60 {
+                everOnscreenWindowIDs.insert(rec.windowID)
+            }
+        }
+        // Evict closed windows immediately so stale IDs never linger.
+        everOnscreenWindowIDs.formIntersection(liveIDs)
+        let snapshot = everOnscreenWindowIDs
+        cacheLock.unlock()
+        return snapshot
     }
 
     private func cachedIcon(for app: NSRunningApplication) -> NSImage {
