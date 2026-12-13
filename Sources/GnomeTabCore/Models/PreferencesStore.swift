@@ -21,7 +21,7 @@ public final class PreferencesStore: ObservableObject {
         static let appIconSize = "gnometab.appIconSize"
         static let thumbnailMaxWidth = "gnometab.thumbnailMaxWidth"
         static let showWindowCountBadge = "gnometab.showWindowCountBadge"
-        static let hoverSelectsItem = "gnometab.hoverSelectsItem"
+        static let mouseInteractionEnabled = "gnometab.mouseInteractionEnabled"
         static let windowTilingEnabled = "gnometab.windowTilingEnabled"
         static let superTilingModifier = "gnometab.superTilingModifier"
         static let thirdsTilingModifier = "gnometab.thirdsTilingModifier"
@@ -77,8 +77,8 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(showWindowCountBadge, forKey: Keys.showWindowCountBadge) }
     }
 
-    @Published public var hoverSelectsItem: Bool {
-        didSet { defaults.set(hoverSelectsItem, forKey: Keys.hoverSelectsItem) }
+    @Published public var mouseInteractionEnabled: Bool {
+        didSet { defaults.set(mouseInteractionEnabled, forKey: Keys.mouseInteractionEnabled) }
     }
 
     @Published public var windowTilingEnabled: Bool {
@@ -118,7 +118,7 @@ public final class PreferencesStore: ObservableObject {
         self.appIconSize = defaults.object(forKey: Keys.appIconSize) as? Double ?? 76
         self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 340
         self.showWindowCountBadge = defaults.object(forKey: Keys.showWindowCountBadge) as? Bool ?? true
-        self.hoverSelectsItem = defaults.object(forKey: Keys.hoverSelectsItem) as? Bool ?? true
+        self.mouseInteractionEnabled = defaults.object(forKey: Keys.mouseInteractionEnabled) as? Bool ?? false
         self.windowTilingEnabled = defaults.object(forKey: Keys.windowTilingEnabled) as? Bool ?? true
         self.superTilingModifier = defaults.string(forKey: Keys.superTilingModifier)
             .flatMap(TilingModifier.init(rawValue:)) ?? .option
@@ -166,7 +166,7 @@ public final class PreferencesStore: ObservableObject {
         appIconSize = 76
         thumbnailMaxWidth = 340
         showWindowCountBadge = true
-        hoverSelectsItem = true
+        mouseInteractionEnabled = false
         windowTilingEnabled = true
         superTilingModifier = .option
         thirdsTilingModifier = .option

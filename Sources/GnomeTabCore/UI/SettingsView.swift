@@ -76,7 +76,7 @@ public struct SettingsView: View {
                 Toggle("Include minimized windows", isOn: $preferences.includeMinimizedWindows)
                 Toggle("Include windows from other Spaces", isOn: $preferences.includeOtherSpacesWindows)
                 Toggle("Show running apps with no open windows", isOn: $preferences.showAppsWithoutWindows)
-                Toggle("Hover selects apps and windows", isOn: $preferences.hoverSelectsItem)
+                Toggle("Allow mouse interaction (hover & click)", isOn: $preferences.mouseInteractionEnabled)
             }
 
             Section("Startup") {

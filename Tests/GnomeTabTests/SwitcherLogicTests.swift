@@ -466,7 +466,7 @@ struct SwitcherLogicTests {
         #expect(prefs.includeMinimizedWindows == true)
         #expect(prefs.includeOtherSpacesWindows == true)
         #expect(prefs.showAppsWithoutWindows == false)
-        #expect(prefs.hoverSelectsItem == true)
+        #expect(prefs.mouseInteractionEnabled == false)
         #expect(prefs.appearance == .classicGnome)
         #expect(prefs.screenMode == .activeScreen)
         #expect(prefs.showWindowCountBadge == true)
@@ -494,5 +494,27 @@ struct SwitcherLogicTests {
 
         print("Steady-state discoverAppGroupsInstant latency: \(String(format: "%.2f", elapsedMs)) ms")
         #expect(elapsedMs < 50.0, "Instant discovery must avoid blocking AX IPC")
+    }
+
+    @Test("Switcher ignores mouse hover and clicks by default")
+    func switcherIgnoresMouseByDefault() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+        controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
+
+        #expect(controller.state.selectedAppIndex == 1)
+        #expect(controller.state.selectedWindowIndex == 0)
+        #expect(controller.state.focusLevel == .apps)
+
+        // Hovering and clicking apps or windows must be complete no-ops when mouse interaction is disabled.
+        controller.selectAppByHover(index: 2)
+        controller.selectWindowByHover(index: 1)
+        controller.activateAppByClick(index: 0)
+        controller.activateWindowByClick(index: 2)
+
+        #expect(controller.state.isVisible == true)
+        #expect(controller.state.selectedAppIndex == 1)
+        #expect(controller.state.selectedWindowIndex == 0)
+        #expect(controller.state.focusLevel == .apps)
     }
 }

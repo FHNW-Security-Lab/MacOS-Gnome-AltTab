@@ -305,7 +305,7 @@ public final class SwitcherController {
     }
 
     public func selectAppByHover(index: Int) {
-        guard state.isVisible, preferences.hoverSelectsItem, state.apps.indices.contains(index) else { return }
+        guard state.isVisible, preferences.mouseInteractionEnabled, state.apps.indices.contains(index) else { return }
         guard state.selectedAppIndex != index else { return }
         cancelTrayTimer()
         state.selectedAppIndex = index
@@ -316,21 +316,22 @@ public final class SwitcherController {
     }
 
     public func selectWindowByHover(index: Int) {
-        guard state.isVisible, preferences.hoverSelectsItem, let app = state.selectedApp,
+        guard state.isVisible, preferences.mouseInteractionEnabled, let app = state.selectedApp,
               app.windows.indices.contains(index) else { return }
         state.focusLevel = .windows
         state.selectedWindowIndex = index
     }
 
     public func activateAppByClick(index: Int) {
-        guard state.isVisible, state.apps.indices.contains(index) else { return }
+        guard state.isVisible, preferences.mouseInteractionEnabled, state.apps.indices.contains(index) else { return }
         state.selectedAppIndex = index
         state.selectedWindowIndex = 0
         commitAndClose()
     }
 
     public func activateWindowByClick(index: Int) {
-        guard state.isVisible, let app = state.selectedApp, app.windows.indices.contains(index) else { return }
+        guard state.isVisible, preferences.mouseInteractionEnabled, let app = state.selectedApp,
+              app.windows.indices.contains(index) else { return }
         state.focusLevel = .windows
         state.selectedWindowIndex = index
         commitAndClose()
@@ -531,6 +532,7 @@ public final class SwitcherController {
 
     private func installOutsideClickMonitor() {
         removeMouseMonitor()
+        guard preferences.mouseInteractionEnabled else { return }
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             guard let self, self.state.isVisible else { return }
             self.cancel()

@@ -23,8 +23,8 @@ public final class SwitcherPanel: NSPanel {
         self.backgroundColor = .clear
         self.hasShadow = false
         self.hidesOnDeactivate = false
-        self.ignoresMouseEvents = false
-        self.acceptsMouseMovedEvents = true
+        self.ignoresMouseEvents = true
+        self.acceptsMouseMovedEvents = false
         self.isMovable = false
         self.animationBehavior = .none
 
@@ -42,6 +42,12 @@ public final class SwitcherPanel: NSPanel {
 
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
+
+    /// Enables or disables mouse event reception on the floating overlay panel.
+    public func setMouseInteractionEnabled(_ enabled: Bool) {
+        self.ignoresMouseEvents = !enabled
+        self.acceptsMouseMovedEvents = enabled
+    }
 
     /// Displays the overlay instantaneously in a single compositor frame with zero implicit animation delay.
     public func show(on screen: NSScreen) {

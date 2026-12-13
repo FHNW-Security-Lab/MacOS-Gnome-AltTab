@@ -50,6 +50,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             openSettingsWindow()
         }
 
+        preferences.$mouseInteractionEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                self?.switcherPanel?.setMouseInteractionEnabled(enabled)
+            }
+            .store(in: &cancellables)
+
         preferences.$triggerModifier
             .combineLatest(preferences.$alsoInterceptCommandTab, preferences.$windowTilingEnabled)
             .receive(on: DispatchQueue.main)
@@ -79,7 +86,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.openSettingsWindow()
             }
         )
-        switcherPanel = SwitcherPanel(rootView: overlayView)
+        let panel = SwitcherPanel(rootView: overlayView)
+        panel.setMouseInteractionEnabled(preferences.mouseInteractionEnabled)
+        switcherPanel = panel
     }
 
     private func setupControllerCallbacks() {

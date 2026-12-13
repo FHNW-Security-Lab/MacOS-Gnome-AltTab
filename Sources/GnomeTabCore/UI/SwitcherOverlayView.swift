@@ -261,12 +261,14 @@ public struct SwitcherOverlayView: View {
             )
 
             ZStack(alignment: .topLeading) {
-                // Transparent click-outside backdrop to dismiss the switcher cleanly.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        onDismiss()
-                    }
+                // Transparent click-outside backdrop to dismiss the switcher cleanly (only when mouse interaction is enabled).
+                if preferences.mouseInteractionEnabled {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            onDismiss()
+                        }
+                }
 
                 if !state.apps.isEmpty {
                     // Keep the top app bar at a rock-steady vertical position so switching between apps
@@ -426,12 +428,14 @@ public struct SwitcherOverlayView: View {
         .id(app.id)
         .contentShape(Rectangle())
         .onHover { hovering in
-            if hovering {
+            if hovering && preferences.mouseInteractionEnabled {
                 onHoverApp(index)
             }
         }
         .onTapGesture {
-            onClickApp(index)
+            if preferences.mouseInteractionEnabled {
+                onClickApp(index)
+            }
         }
     }
 
@@ -577,12 +581,14 @@ public struct SwitcherOverlayView: View {
         .id(window.id)
         .contentShape(Rectangle())
         .onHover { hovering in
-            if hovering {
+            if hovering && preferences.mouseInteractionEnabled {
                 onHoverWindow(index)
             }
         }
         .onTapGesture {
-            onClickWindow(index)
+            if preferences.mouseInteractionEnabled {
+                onClickWindow(index)
+            }
         }
     }
 
