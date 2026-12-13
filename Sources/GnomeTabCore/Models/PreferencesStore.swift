@@ -26,6 +26,7 @@ public final class PreferencesStore: ObservableObject {
         static let superTilingModifier = "gnometab.superTilingModifier"
         static let thirdsTilingModifier = "gnometab.thirdsTilingModifier"
         static let tilingGap = "gnometab.tilingGap"
+        static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
 
     @Published public var triggerModifier: TriggerModifier {
@@ -115,8 +116,8 @@ public final class PreferencesStore: ObservableObject {
         self.appearance = defaults.string(forKey: Keys.appearance)
             .flatMap(SwitcherAppearance.init(rawValue:)) ?? .classicGnome
         self.appIconSize = defaults.object(forKey: Keys.appIconSize) as? Double ?? 76
-        self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 270
-        self.showWindowCountBadge = defaults.object(forKey: Keys.showWindowCountBadge) as? Bool ?? false
+        self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 340
+        self.showWindowCountBadge = defaults.object(forKey: Keys.showWindowCountBadge) as? Bool ?? true
         self.hoverSelectsItem = defaults.object(forKey: Keys.hoverSelectsItem) as? Bool ?? true
         self.windowTilingEnabled = defaults.object(forKey: Keys.windowTilingEnabled) as? Bool ?? true
         self.superTilingModifier = defaults.string(forKey: Keys.superTilingModifier)
@@ -126,7 +127,12 @@ public final class PreferencesStore: ObservableObject {
         self.tilingGap = defaults.object(forKey: Keys.tilingGap) as? Double ?? 0
 
         if Bundle.main.bundleURL.pathExtension == "app" {
-            self.launchAtLogin = SMAppService.mainApp.status == .enabled
+            if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
+                defaults.set(true, forKey: Keys.didInitializeLaunchAtLogin)
+                setLaunchAtLogin(true)
+            } else {
+                self.launchAtLogin = SMAppService.mainApp.status == .enabled
+            }
         }
     }
 
@@ -158,12 +164,13 @@ public final class PreferencesStore: ObservableObject {
         screenMode = .activeScreen
         appearance = .classicGnome
         appIconSize = 76
-        thumbnailMaxWidth = 270
-        showWindowCountBadge = false
+        thumbnailMaxWidth = 340
+        showWindowCountBadge = true
         hoverSelectsItem = true
         windowTilingEnabled = true
         superTilingModifier = .command
         thirdsTilingModifier = .option
         tilingGap = 0
+        setLaunchAtLogin(true)
     }
 }

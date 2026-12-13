@@ -172,7 +172,7 @@ public struct SettingsView: View {
 
                 HStack {
                     Text("Thumbnail Width")
-                    Slider(value: $preferences.thumbnailMaxWidth, in: 200...340, step: 10)
+                    Slider(value: $preferences.thumbnailMaxWidth, in: 200...400, step: 10)
                     Text("\(Int(preferences.thumbnailMaxWidth)) pt")
                         .monospacedDigit()
                         .frame(width: 48, alignment: .trailing)

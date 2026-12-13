@@ -63,7 +63,7 @@ public final class ThumbnailCache {
 public final class ThumbnailCaptureService {
     public let cache: ThumbnailCache
     private var currentBatchTask: Task<Void, Never>?
-    private let maxThumbnailPixelWidth: CGFloat = 640
+    private let maxThumbnailPixelWidth: CGFloat = 760
 
     public init(cache: ThumbnailCache = ThumbnailCache()) {
         self.cache = cache

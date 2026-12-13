@@ -58,7 +58,7 @@ public struct SwitcherLayoutMetrics: Equatable {
 
         // 2. Compute bottom window thumbnail tray geometry.
         let winCount = max(0, windowCount)
-        let baseThumbWidth = min(max(preferredThumbnailWidth, 180), 360)
+        let baseThumbWidth = min(max(preferredThumbnailWidth, 180), 420)
         let cardInnerPadding: CGFloat = 10
         let baseCardWidth = baseThumbWidth + cardInnerPadding * 2
         let traySpacing: CGFloat = 16

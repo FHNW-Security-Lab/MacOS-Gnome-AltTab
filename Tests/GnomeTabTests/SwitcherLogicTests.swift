@@ -455,4 +455,25 @@ struct SwitcherLogicTests {
         #expect(fallback!.width < visible.width)
         #expect(fallback!.height < visible.height)
     }
+
+    @Test("Default settings match preferred GNOME defaults")
+    func defaultAppearancePreferences() {
+        let prefs = makePreferences()
+        #expect(prefs.triggerModifier == .option)
+        #expect(prefs.alsoInterceptCommandTab == false)
+        #expect(prefs.previewTrayBehavior == .immediate)
+        #expect(prefs.showTrayForSingleWindow == true)
+        #expect(prefs.includeMinimizedWindows == true)
+        #expect(prefs.includeOtherSpacesWindows == true)
+        #expect(prefs.showAppsWithoutWindows == false)
+        #expect(prefs.hoverSelectsItem == true)
+        #expect(prefs.appearance == .classicGnome)
+        #expect(prefs.screenMode == .activeScreen)
+        #expect(prefs.showWindowCountBadge == true)
+        #expect(prefs.appIconSize == 76)
+        #expect(prefs.thumbnailMaxWidth == 340)
+        #expect(prefs.windowTilingEnabled == true)
+        #expect(prefs.superTilingModifier == .command)
+        #expect(prefs.thirdsTilingModifier == .option)
+    }
 }
