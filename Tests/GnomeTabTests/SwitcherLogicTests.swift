@@ -477,4 +477,22 @@ struct SwitcherLogicTests {
         #expect(prefs.thirdsTilingModifier == .option)
         #expect(prefs.tilingGap == 0)
     }
+
+    @Test("Instant window discovery completes rapidly without blocking AX IPC")
+    func instantDiscoveryLatencyIsLow() {
+        let prefs = makePreferences()
+        let mru = MRUTracker()
+        let cache = ThumbnailCache()
+        let discovery = WindowDiscovery(mruTracker: mru, thumbnailCache: cache)
+
+        // First call populates the icon cache; second call reflects steady-state Alt+Tab latency.
+        _ = discovery.discoverAppGroupsInstant(preferences: prefs)
+
+        let start = CFAbsoluteTimeGetCurrent()
+        _ = discovery.discoverAppGroupsInstant(preferences: prefs)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+
+        print("Steady-state discoverAppGroupsInstant latency: \(String(format: "%.2f", elapsedMs)) ms")
+        #expect(elapsedMs < 50.0, "Instant discovery must avoid blocking AX IPC")
+    }
 }

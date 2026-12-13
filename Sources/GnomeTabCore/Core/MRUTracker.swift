@@ -16,6 +16,12 @@ public final class MRUTracker {
 
     /// Called right before focus leaves a window (or when a window gains focus) so thumbnails can be cached while visible.
     public var onWindowFocusChanged: ((_ previousWindowID: CGWindowID, _ currentWindowID: CGWindowID) -> Void)?
+    /// Called when an application activates, launches, hides, or changes focus so caches stay warm in the background.
+    public var onAppStateChanged: ((_ pid: pid_t) -> Void)?
+    /// Called when an application terminates so caches can evict stale entries.
+    public var onAppTerminated: ((_ pid: pid_t) -> Void)?
+    /// Called on space change so off-space metadata can be refreshed asynchronously.
+    public var onSpaceChanged: (() -> Void)?
 
     public init() {}
 
@@ -44,10 +50,33 @@ public final class MRUTracker {
         )
 
         workspaceObservers.append(
+            nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.activationPolicy == .regular else { return }
+                self?.onAppStateChanged?(app.processIdentifier)
+            }
+        )
+
+        workspaceObservers.append(
+            nc.addObserver(forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                self?.onAppStateChanged?(app.processIdentifier)
+            }
+        )
+
+        workspaceObservers.append(
+            nc.addObserver(forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                self?.onAppStateChanged?(app.processIdentifier)
+            }
+        )
+
+        workspaceObservers.append(
             nc.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 if let front = NSWorkspace.shared.frontmostApplication {
                     self?.recordFocusedWindow(for: front.processIdentifier)
                 }
+                self?.onSpaceChanged?()
             }
         )
 
@@ -147,6 +176,7 @@ public final class MRUTracker {
         recordAppActivated(pid: pid)
         attachAXObserver(for: pid)
         recordFocusedWindow(for: pid)
+        onAppStateChanged?(pid)
     }
 
     private func handleAppTerminated(pid: pid_t) {
@@ -156,6 +186,7 @@ public final class MRUTracker {
         if observedPID == pid {
             detachAXObserver()
         }
+        onAppTerminated?(pid)
     }
 
     private func recordFocusedWindow(for pid: pid_t) {

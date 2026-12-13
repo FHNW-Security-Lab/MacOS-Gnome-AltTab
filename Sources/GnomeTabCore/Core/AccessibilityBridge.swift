@@ -75,33 +75,68 @@ public enum AccessibilityBridge {
         return wid != 0 ? wid : nil
     }
 
-    /// Enumerates real user-facing windows for a running application via Accessibility.
+    /// Enumerates real user-facing windows for a running application via a single batched Accessibility query per window.
     public static func windows(for pid: pid_t) -> [AXWindowSnapshot] {
         let appElement = AXUIElementCreateApplication(pid)
-        // Guard against hung/unresponsive apps blocking the switcher.
-        AXUIElementSetMessagingTimeout(appElement, 0.25)
+        // Guard against hung/unresponsive apps blocking background refreshes.
+        AXUIElementSetMessagingTimeout(appElement, 0.15)
 
         guard let rawWindows = copyAttribute(kAXWindowsAttribute as String, from: appElement) as? [AXUIElement] else {
             return []
         }
 
+        let requestedAttrs: [CFString] = [
+            kAXRoleAttribute as CFString,
+            kAXSubroleAttribute as CFString,
+            kAXTitleAttribute as CFString,
+            kAXPositionAttribute as CFString,
+            kAXSizeAttribute as CFString,
+            kAXMinimizedAttribute as CFString,
+            "AXFullScreen" as CFString
+        ]
+        let attrsArray = requestedAttrs as CFArray
+
         var results: [AXWindowSnapshot] = []
         results.reserveCapacity(rawWindows.count)
 
         for win in rawWindows {
-            AXUIElementSetMessagingTimeout(win, 0.15)
-            let role = stringAttribute(kAXRoleAttribute as String, from: win) ?? ""
+            AXUIElementSetMessagingTimeout(win, 0.10)
+
+            var rawValues: CFArray?
+            let err = AXUIElementCopyMultipleAttributeValues(win, attrsArray, [], &rawValues)
+
+            let role: String
+            let subrole: String
+            let title: String
+            let pos: CGPoint
+            let size: CGSize
+            let isMinimized: Bool
+            let isFullscreen: Bool
+
+            if err == .success, let arr = rawValues as? [AnyObject], arr.count == 7 {
+                role = (arr[0] as? String) ?? ""
+                subrole = (arr[1] as? String) ?? ""
+                title = (arr[2] as? String) ?? ""
+                pos = extractPoint(from: arr[3]) ?? .zero
+                size = extractSize(from: arr[4]) ?? .zero
+                isMinimized = (arr[5] as? NSNumber)?.boolValue ?? false
+                isFullscreen = (arr[6] as? NSNumber)?.boolValue ?? false
+            } else {
+                // Fallback if a process does not implement CopyMultipleAttributeValues cleanly.
+                role = stringAttribute(kAXRoleAttribute as String, from: win) ?? ""
+                subrole = stringAttribute(kAXSubroleAttribute as String, from: win) ?? ""
+                title = stringAttribute(kAXTitleAttribute as String, from: win) ?? ""
+                pos = pointAttribute(kAXPositionAttribute as String, from: win) ?? .zero
+                size = sizeAttribute(kAXSizeAttribute as String, from: win) ?? .zero
+                isMinimized = boolAttribute(kAXMinimizedAttribute as String, from: win) ?? false
+                isFullscreen = boolAttribute("AXFullScreen", from: win) ?? false
+            }
+
             if !role.isEmpty && role != (kAXWindowRole as String) {
                 continue
             }
 
-            let subrole = stringAttribute(kAXSubroleAttribute as String, from: win) ?? ""
-            let title = stringAttribute(kAXTitleAttribute as String, from: win) ?? ""
-            let pos = pointAttribute(kAXPositionAttribute as String, from: win) ?? .zero
-            let size = sizeAttribute(kAXSizeAttribute as String, from: win) ?? .zero
             let bounds = CGRect(origin: pos, size: size)
-            let isMinimized = boolAttribute(kAXMinimizedAttribute as String, from: win) ?? false
-            let isFullscreen = boolAttribute("AXFullScreen", from: win) ?? false
 
             // Filter out invisible 1x1 helper windows, tooltips, floating HUD palettes, and system popovers.
             if !isMinimized && (size.width < 100 || size.height < 60) {
@@ -136,6 +171,20 @@ public enum AccessibilityBridge {
         }
 
         return results
+    }
+
+    private static func extractPoint(from obj: AnyObject) -> CGPoint? {
+        guard CFGetTypeID(obj) == AXValueGetTypeID() else { return nil }
+        let axValue = obj as! AXValue
+        var pt = CGPoint.zero
+        return AXValueGetValue(axValue, .cgPoint, &pt) ? pt : nil
+    }
+
+    private static func extractSize(from obj: AnyObject) -> CGSize? {
+        guard CFGetTypeID(obj) == AXValueGetTypeID() else { return nil }
+        let axValue = obj as! AXValue
+        var sz = CGSize.zero
+        return AXValueGetValue(axValue, .cgSize, &sz) ? sz : nil
     }
 
     /// Activates an application and brings a specific window (if provided) to the front, un-minimizing as needed.

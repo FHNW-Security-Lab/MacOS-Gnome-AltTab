@@ -28,6 +28,13 @@ public final class ThumbnailCache {
         return entry.image
     }
 
+    public func isFresh(windowID: CGWindowID, maxAge: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[windowID] else { return false }
+        return Date().timeIntervalSince(entry.capturedAt) <= maxAge
+    }
+
     public func store(_ image: NSImage, for windowID: CGWindowID) {
         guard windowID != 0 else { return }
         let now = Date()
@@ -65,8 +72,43 @@ public final class ThumbnailCaptureService {
     private var currentBatchTask: Task<Void, Never>?
     private let maxThumbnailPixelWidth: CGFloat = 760
 
+    private let contentLock = NSLock()
+    private var cachedSCWindows: [CGWindowID: SCWindow] = [:]
+    private var cachedSCWindowsAt: Date = .distantPast
+
     public init(cache: ThumbnailCache = ThumbnailCache()) {
         self.cache = cache
+    }
+
+    private func readCachedSCWindows(maxCacheAge: TimeInterval) -> [CGWindowID: SCWindow]? {
+        contentLock.withLock {
+            let age = Date().timeIntervalSince(cachedSCWindowsAt)
+            guard !cachedSCWindows.isEmpty && age <= maxCacheAge else { return nil }
+            return cachedSCWindows
+        }
+    }
+
+    private func writeCachedSCWindows(_ map: [CGWindowID: SCWindow]) {
+        contentLock.withLock {
+            cachedSCWindows = map
+            cachedSCWindowsAt = Date()
+        }
+    }
+
+    private func fetchSCWindows(maxCacheAge: TimeInterval = 2.0) async throws -> [CGWindowID: SCWindow] {
+        if let cached = readCachedSCWindows(maxCacheAge: maxCacheAge) {
+            return cached
+        }
+
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+        var map: [CGWindowID: SCWindow] = [:]
+        map.reserveCapacity(content.windows.count)
+        for win in content.windows {
+            map[win.windowID] = win
+        }
+
+        writeCachedSCWindows(map)
+        return map
     }
 
     /// Cancels any in-flight switcher refresh batch.
@@ -101,20 +143,19 @@ public final class ThumbnailCaptureService {
         cancelPendingCaptures()
         guard !prioritizedWindowIDs.isEmpty, CGPreflightScreenCaptureAccess() else { return }
 
+        // Skip re-capturing windows whose cached screenshot is already fresh within 1.5 seconds.
+        let staleIDs = prioritizedWindowIDs.filter { !cache.isFresh(windowID: $0, maxAge: 1.5) }
+        guard !staleIDs.isEmpty else { return }
+
         currentBatchTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+                let scByID = try await self.fetchSCWindows(maxCacheAge: 2.0)
                 if Task.isCancelled { return }
 
-                var scByID: [CGWindowID: SCWindow] = [:]
-                for win in content.windows {
-                    scByID[win.windowID] = win
-                }
-
                 // Capture with bounded concurrency so we stay fast yet light on WindowServer.
-                let orderedSCWindows = prioritizedWindowIDs.compactMap { scByID[$0] }
-                let concurrency = 4
+                let orderedSCWindows = staleIDs.compactMap { scByID[$0] }
+                let concurrency = 6
 
                 await withTaskGroup(of: (CGWindowID, NSImage?).self) { group in
                     var nextIndex = 0

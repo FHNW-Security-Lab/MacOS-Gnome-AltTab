@@ -24,7 +24,7 @@
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.1.2-macos-arm64.dmg` (or `GnomeTab-v1.1.2-macos-arm64.zip`).
+1. Download `GnomeTab-v1.1.3-macos-arm64.dmg` (or `GnomeTab-v1.1.3-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash

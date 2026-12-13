@@ -288,9 +288,7 @@ public struct SwitcherOverlayView: View {
                             )
                             .frame(width: metrics.trayWidth)
                             .padding(.leading, metrics.trayLeft)
-                            .transition(.opacity.combined(with: .scale(scale: 0.985, anchor: .top)))
-                            .animation(.easeOut(duration: 0.13), value: metrics.trayLeft)
-                            .animation(.easeOut(duration: 0.13), value: selectedApp?.pid)
+                            .animation(.easeOut(duration: 0.07), value: metrics.trayLeft)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

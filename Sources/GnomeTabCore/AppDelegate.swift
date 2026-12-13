@@ -32,10 +32,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.hotkeyManager?.start()
             self.controller.mruTracker.refreshAccessibilityObserver()
+            self.controller.discovery.warmCacheAsync()
             self.updateStatusMenu()
         }
 
         permissions.onScreenRecordingGranted = { [weak self] in
+            self?.controller.prewarmVisibleThumbnails()
             self?.updateStatusMenu()
         }
 

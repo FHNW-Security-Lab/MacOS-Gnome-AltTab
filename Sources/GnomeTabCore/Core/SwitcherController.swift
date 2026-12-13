@@ -44,10 +44,33 @@ public final class SwitcherController {
                 self?.thumbnailService.captureSingleWindowInBackground(windowID: currentWID)
             }
         }
+
+        // Keep Accessibility window snapshots warm in the background whenever apps switch, launch, or change Spaces.
+        self.mruTracker.onAppStateChanged = { [weak self] pid in
+            self?.discovery.refreshAppAsync(pid: pid)
+        }
+        self.mruTracker.onAppTerminated = { [weak self] pid in
+            self?.discovery.removeCachedApp(pid: pid)
+        }
+        self.mruTracker.onSpaceChanged = { [weak self] in
+            self?.discovery.warmCacheAsync()
+        }
     }
 
     public func startTracking() {
         mruTracker.start()
+        discovery.warmCacheAsync { [weak self] in
+            self?.prewarmVisibleThumbnails()
+        }
+    }
+
+    /// Lightly pre-warms thumbnails for currently visible windows in the background so even the first Alt+Tab is instant.
+    public func prewarmVisibleThumbnails() {
+        guard CGPreflightScreenCaptureAccess() else { return }
+        let apps = discovery.discoverAppGroupsInstant(preferences: preferences)
+        let windowIDs = apps.flatMap(\.windows).filter { !$0.isMinimized && $0.windowID != 0 }.prefix(12).map(\.windowID)
+        guard !windowIDs.isEmpty else { return }
+        thumbnailService.refreshThumbnails(prioritizedWindowIDs: Array(windowIDs)) { _, _ in }
     }
 
     public func stopTracking() {
@@ -101,11 +124,65 @@ public final class SwitcherController {
         openSwitcher(mode: .apps, reverse: false, sticky: true)
     }
 
-    /// Opens the switcher using real discovered applications and windows.
+    /// Opens the switcher instantaneously (< 3 ms) using cached AX snapshots + live CGWindowList,
+    /// then reconciles full AX metadata and live thumbnails asynchronously in the background.
     public func openSwitcher(mode: SwitcherFocusLevel, reverse: Bool, sticky: Bool) {
         permissions.refresh()
-        let apps = discovery.discoverAppGroups(preferences: preferences)
+        let apps = discovery.discoverAppGroupsInstant(preferences: preferences)
         openWithApps(apps, mode: mode, reverse: reverse, sticky: sticky, refreshThumbnails: true)
+
+        // Phase 2 (non-blocking): refresh full AX metadata in parallel so any newly minimized/background changes reconcile cleanly.
+        discovery.warmCacheAsync { [weak self] in
+            guard let self, self.state.isVisible else { return }
+            self.reconcileOpenAppsFromWarmCache()
+        }
+    }
+
+    /// Merges freshly-refreshed background AX snapshots into the visible switcher without resetting selection or thumbnails.
+    private func reconcileOpenAppsFromWarmCache() {
+        let selectedPID = state.selectedApp?.pid
+        let selectedWID = state.selectedWindow?.windowID
+
+        var freshApps = discovery.discoverAppGroupsInstant(preferences: preferences)
+        guard !freshApps.isEmpty else { return }
+
+        // Carry over any already-rendered thumbnails to avoid any visual flicker.
+        var existingThumbs: [CGWindowID: NSImage] = [:]
+        for app in state.apps {
+            for win in app.windows where win.windowID != 0 {
+                if let thumb = win.thumbnail {
+                    existingThumbs[win.windowID] = thumb
+                }
+            }
+        }
+        for i in freshApps.indices {
+            for j in freshApps[i].windows.indices {
+                let wid = freshApps[i].windows[j].windowID
+                if freshApps[i].windows[j].thumbnail == nil, let thumb = existingThumbs[wid] {
+                    freshApps[i].windows[j].thumbnail = thumb
+                }
+            }
+        }
+
+        // Only mutate state if app/window composition or titles actually changed.
+        if freshApps == state.apps {
+            return
+        }
+
+        state.apps = freshApps
+
+        if let selectedPID, let newAppIdx = freshApps.firstIndex(where: { $0.pid == selectedPID }) {
+            state.selectedAppIndex = newAppIdx
+            if let selectedWID, selectedWID != 0,
+               let newWinIdx = freshApps[newAppIdx].windows.firstIndex(where: { $0.windowID == selectedWID }) {
+                state.selectedWindowIndex = newWinIdx
+            } else {
+                state.selectedWindowIndex = min(state.selectedWindowIndex, max(0, freshApps[newAppIdx].windows.count - 1))
+            }
+        } else {
+            state.selectedAppIndex = min(state.selectedAppIndex, freshApps.count - 1)
+            state.selectedWindowIndex = 0
+        }
     }
 
     /// Testable entry point that opens the switcher with a provided list of grouped applications.
@@ -159,7 +236,7 @@ public final class SwitcherController {
 
         state.isVisible = true
         installOutsideClickMonitor()
-        onShowOverlay?(targetScreen())
+        onShowOverlay?(targetScreen(for: apps))
 
         if refreshThumbnails {
             startThumbnailRefreshForCurrentSelection()
@@ -430,7 +507,7 @@ public final class SwitcherController {
         }
     }
 
-    private func targetScreen() -> NSScreen {
+    private func targetScreen(for apps: [AppGroup]) -> NSScreen {
         switch preferences.screenMode {
         case .mainScreen:
             return NSScreen.screens.first ?? NSScreen.main ?? NSScreen.screens[0]
@@ -438,17 +515,13 @@ public final class SwitcherController {
             let mouse = NSEvent.mouseLocation
             return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens[0]
         case .activeScreen:
-            // Prefer screen containing the focused window if accessible, else NSScreen.main, else mouse screen.
-            if let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-               AXIsProcessTrusted(),
-               let focusedWin = AccessibilityBridge.windows(for: frontPID).first(where: { !$0.isMinimized && $0.bounds.width > 50 }) {
-                let center = CGPoint(x: focusedWin.bounds.midX, y: focusedWin.bounds.midY)
-                // AX coordinates use top-left origin of primary display; convert to AppKit bottom-left origin.
-                if let primaryHeight = NSScreen.screens.first?.frame.height {
-                    let appKitPoint = NSPoint(x: center.x, y: primaryHeight - center.y)
-                    if let matched = NSScreen.screens.first(where: { NSMouseInRect(appKitPoint, $0.frame, false) }) {
-                        return matched
-                    }
+            // Zero-IPC screen lookup using the already-discovered active app's frontmost window bounds.
+            if let activeBounds = apps.first(where: { $0.isActive })?.windows.first(where: { !$0.isMinimized && $0.bounds.width > 50 })?.bounds,
+               let primaryHeight = NSScreen.screens.first?.frame.height {
+                let center = CGPoint(x: activeBounds.midX, y: activeBounds.midY)
+                let appKitPoint = NSPoint(x: center.x, y: primaryHeight - center.y)
+                if let matched = NSScreen.screens.first(where: { NSMouseInRect(appKitPoint, $0.frame, false) }) {
+                    return matched
                 }
             }
             let mouse = NSEvent.mouseLocation

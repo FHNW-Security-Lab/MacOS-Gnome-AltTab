@@ -32,18 +32,33 @@ public final class SwitcherPanel: NSPanel {
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
         self.contentView = hosting
+
+        // Pre-warm initial frame and SwiftUI hosting layout off-screen so the very first Alt+Tab opens instantaneously.
+        if let initialScreen = NSScreen.main ?? NSScreen.screens.first {
+            self.setFrame(initialScreen.frame, display: false)
+            hosting.layoutSubtreeIfNeeded()
+        }
     }
 
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 
-    /// Displays the overlay cleanly across the specified screen without stealing activation from the current app.
+    /// Displays the overlay instantaneously in a single compositor frame with zero implicit animation delay.
     public func show(on screen: NSScreen) {
-        setFrame(screen.frame, display: true)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if self.frame != screen.frame {
+            setFrame(screen.frame, display: false)
+        }
+        contentView?.layoutSubtreeIfNeeded()
         orderFrontRegardless()
+        CATransaction.commit()
     }
 
     public func hideOverlay() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         orderOut(nil)
+        CATransaction.commit()
     }
 }
