@@ -473,7 +473,8 @@ struct SwitcherLogicTests {
         #expect(prefs.appIconSize == 76)
         #expect(prefs.thumbnailMaxWidth == 340)
         #expect(prefs.windowTilingEnabled == true)
-        #expect(prefs.superTilingModifier == .command)
+        #expect(prefs.superTilingModifier == .option)
         #expect(prefs.thirdsTilingModifier == .option)
+        #expect(prefs.tilingGap == 0)
     }
 }

@@ -121,7 +121,7 @@ public final class PreferencesStore: ObservableObject {
         self.hoverSelectsItem = defaults.object(forKey: Keys.hoverSelectsItem) as? Bool ?? true
         self.windowTilingEnabled = defaults.object(forKey: Keys.windowTilingEnabled) as? Bool ?? true
         self.superTilingModifier = defaults.string(forKey: Keys.superTilingModifier)
-            .flatMap(TilingModifier.init(rawValue:)) ?? .command
+            .flatMap(TilingModifier.init(rawValue:)) ?? .option
         self.thirdsTilingModifier = defaults.string(forKey: Keys.thirdsTilingModifier)
             .flatMap(TilingModifier.init(rawValue:)) ?? .option
         self.tilingGap = defaults.object(forKey: Keys.tilingGap) as? Double ?? 0
@@ -168,7 +168,7 @@ public final class PreferencesStore: ObservableObject {
         showWindowCountBadge = true
         hoverSelectsItem = true
         windowTilingEnabled = true
-        superTilingModifier = .command
+        superTilingModifier = .option
         thirdsTilingModifier = .option
         tilingGap = 0
         setLaunchAtLogin(true)
