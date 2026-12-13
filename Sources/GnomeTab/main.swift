@@ -1,0 +1,3 @@
+import GnomeTabCore
+
+GnomeTabMain.run()

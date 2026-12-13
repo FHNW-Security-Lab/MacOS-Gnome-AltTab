@@ -1,0 +1,377 @@
+import AppKit
+import CoreGraphics
+import SwiftUI
+import Testing
+@testable import GnomeTabCore
+
+@Suite("GnomeTab Switcher Logic Tests")
+struct SwitcherLogicTests {
+    private func makeIcon() -> NSImage {
+        NSImage(size: NSSize(width: 64, height: 64))
+    }
+
+    private func makePreferences() -> PreferencesStore {
+        let suiteName = "com.gnometab.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        return PreferencesStore(defaults: defaults)
+    }
+
+    private func makeSampleApps() -> [AppGroup] {
+        let icon = makeIcon()
+        let now = Date()
+
+        let terminal = AppGroup(
+            pid: 101,
+            bundleIdentifier: "com.apple.Terminal",
+            name: "Terminal",
+            icon: icon,
+            isActive: true,
+            windows: [
+                WindowItem(windowID: 1, pid: 101, title: "zsh — AltTab-MacOS", bounds: CGRect(x: 0, y: 0, width: 900, height: 600), lastFocusedAt: now)
+            ],
+            lastActiveAt: now
+        )
+
+        let firefox = AppGroup(
+            pid: 102,
+            bundleIdentifier: "org.mozilla.firefox",
+            name: "Firefox",
+            icon: icon,
+            windows: [
+                WindowItem(windowID: 2, pid: 102, title: "GNOME 3 – Made of Easy – Mozilla Firefox", bounds: CGRect(x: 0, y: 0, width: 1280, height: 800), lastFocusedAt: now.addingTimeInterval(-10)),
+                WindowItem(windowID: 3, pid: 102, title: "GNOME: The Free Software Desktop Project", bounds: CGRect(x: 0, y: 0, width: 1280, height: 800), lastFocusedAt: now.addingTimeInterval(-20)),
+                WindowItem(windowID: 4, pid: 102, title: "GitHub — Pull Requests", bounds: CGRect(x: 0, y: 0, width: 1280, height: 800), isMinimized: true, lastFocusedAt: now.addingTimeInterval(-30))
+            ],
+            lastActiveAt: now.addingTimeInterval(-10)
+        )
+
+        let settings = AppGroup(
+            pid: 103,
+            bundleIdentifier: "com.apple.systempreferences",
+            name: "System Settings",
+            icon: icon,
+            windows: [
+                WindowItem(windowID: 5, pid: 103, title: "Displays", bounds: CGRect(x: 0, y: 0, width: 760, height: 580), lastFocusedAt: now.addingTimeInterval(-40))
+            ],
+            lastActiveAt: now.addingTimeInterval(-40)
+        )
+
+        let editor = AppGroup(
+            pid: 104,
+            bundleIdentifier: "org.gnome.gedit",
+            name: "gedit",
+            icon: icon,
+            windows: [],
+            lastActiveAt: now.addingTimeInterval(-50)
+        )
+
+        return [terminal, firefox, settings, editor]
+    }
+
+    @Test("Opening app switcher selects 2nd MRU app and shows window tray immediately")
+    func openAppsSelectsSecondMostRecentAppAndShowsTrayImmediately() {
+        let prefs = makePreferences()
+        prefs.previewTrayBehavior = .immediate
+        prefs.showTrayForSingleWindow = true
+
+        let controller = SwitcherController(preferences: prefs)
+        let apps = makeSampleApps()
+
+        controller.openWithApps(apps, mode: .apps, reverse: false, sticky: false)
+
+        #expect(controller.state.isVisible)
+        #expect(controller.state.focusLevel == .apps)
+        #expect(controller.state.selectedAppIndex == 1)
+        #expect(controller.state.selectedWindowIndex == 0)
+        #expect(controller.state.isTrayVisible)
+    }
+
+    @Test("Opening app switcher in reverse selects last app and hides tray for windowless app")
+    func openAppsReverseSelectsLastApp() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+        controller.openWithApps(makeSampleApps(), mode: .apps, reverse: true, sticky: false)
+
+        #expect(controller.state.selectedAppIndex == 3)
+        #expect(!controller.state.isTrayVisible)
+    }
+
+    @Test("Tab cycles apps with wrap-around and resets window focus level")
+    func stepAppWrapsAroundBothDirectionsAndResetsWindowIndex() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+        controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.selectedWindowIndex == 1)
+
+        controller.stepApp(reverse: false)
+        #expect(controller.state.selectedAppIndex == 2)
+        #expect(controller.state.selectedWindowIndex == 0)
+        #expect(controller.state.focusLevel == .apps)
+
+        controller.stepApp(reverse: false) // 3
+        controller.stepApp(reverse: false) // 0
+        #expect(controller.state.selectedAppIndex == 0)
+
+        controller.stepApp(reverse: true) // 3
+        #expect(controller.state.selectedAppIndex == 3)
+    }
+
+    @Test("Backtick key cycles through windows of selected app with wrap-around")
+    func backtickCyclesWithinAppWindowsAndWraps() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+        controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.selectedWindowIndex == 1)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.selectedWindowIndex == 2)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.selectedWindowIndex == 0)
+
+        controller.stepWindow(reverse: true)
+        #expect(controller.state.selectedWindowIndex == 2)
+    }
+
+    @Test("Arrow keys navigate cleanly between app bar and window preview tray")
+    func arrowKeyNavigationAcrossAppAndWindowLevels() {
+        let prefs = makePreferences()
+        prefs.previewTrayBehavior = .manual
+        let controller = SwitcherController(preferences: prefs)
+        controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
+
+        #expect(!controller.state.isTrayVisible)
+
+        controller.enterWindowTray()
+        #expect(controller.state.isTrayVisible)
+        #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.selectedWindowIndex == 0)
+
+        controller.navigateHorizontal(delta: 1)
+        #expect(controller.state.selectedWindowIndex == 1)
+
+        controller.navigateHorizontal(delta: -1)
+        #expect(controller.state.selectedWindowIndex == 0)
+
+        controller.exitWindowTray()
+        #expect(controller.state.focusLevel == .apps)
+        #expect(!controller.state.isTrayVisible)
+
+        controller.navigateHorizontal(delta: 1)
+        #expect(controller.state.selectedAppIndex == 2)
+    }
+
+    @Test("Alt+Backtick opens directly into current app's 2nd window")
+    func openCurrentAppWindowsDirectlyTargetsCurrentAppSecondWindow() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+
+        var apps = makeSampleApps()
+        apps.swapAt(0, 1)
+
+        controller.openWithApps(apps, mode: .windows, reverse: false, sticky: false)
+
+        #expect(controller.state.selectedAppIndex == 0)
+        #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.selectedWindowIndex == 1)
+        #expect(controller.state.isTrayVisible)
+    }
+
+    @Test("App and window sorting follows MRU with active app pinned first")
+    func windowAndAppSortingRespectsMRU() {
+        let now = Date()
+        let icon = makeIcon()
+
+        let w1 = WindowItem(windowID: 10, pid: 1, title: "Oldest", bounds: .zero, lastFocusedAt: now.addingTimeInterval(-100))
+        let w2 = WindowItem(windowID: 11, pid: 1, title: "Newest", bounds: .zero, lastFocusedAt: now)
+        let w3 = WindowItem(windowID: 12, pid: 1, title: "Middle", bounds: .zero, lastFocusedAt: now.addingTimeInterval(-30))
+
+        let sortedWins = WindowDiscovery.sortWindows([w1, w2, w3])
+        #expect(sortedWins.map(\.windowID) == [11, 12, 10])
+
+        let appA = AppGroup(pid: 1, bundleIdentifier: nil, name: "Alpha", icon: icon, isActive: false, windows: [w2], lastActiveAt: now.addingTimeInterval(-50))
+        let appB = AppGroup(pid: 2, bundleIdentifier: nil, name: "Beta", icon: icon, isActive: true, windows: [], lastActiveAt: now.addingTimeInterval(-200))
+        let appC = AppGroup(pid: 3, bundleIdentifier: nil, name: "Gamma", icon: icon, isActive: false, windows: [], lastActiveAt: now.addingTimeInterval(-10))
+
+        let sortedApps = WindowDiscovery.sortAppGroups([appA, appB, appC])
+        #expect(sortedApps.map(\.pid) == [2, 3, 1])
+    }
+
+    @Test("Layout metrics anchor window tray beneath selected app and clamp to screen edges")
+    func layoutMetricsAlignsTrayUnderSelectedAppAndClampsToScreen() {
+        let metrics = SwitcherLayoutMetrics.compute(
+            screenWidth: 1440,
+            appCount: 5,
+            selectedAppIndex: 1,
+            windowCount: 2,
+            preferredIconSize: 76,
+            preferredThumbnailWidth: 270
+        )
+
+        let trayCenter = metrics.trayLeft + metrics.trayWidth / 2.0
+        #expect(trayCenter < 720)
+        #expect(metrics.trayLeft >= 36)
+        #expect(metrics.trayLeft + metrics.trayWidth <= 1440 - 36)
+
+        let wideMetrics = SwitcherLayoutMetrics.compute(
+            screenWidth: 1280,
+            appCount: 5,
+            selectedAppIndex: 0,
+            windowCount: 5,
+            preferredIconSize: 76,
+            preferredThumbnailWidth: 270
+        )
+        #expect(wideMetrics.trayLeft >= 36)
+        #expect(wideMetrics.trayLeft + wideMetrics.trayWidth <= 1280 - 36)
+    }
+
+    @Test("ThumbnailCache evicts least recently accessed entries when over capacity")
+    func thumbnailCacheEvictsOldestEntriesAtCapacity() {
+        let cache = ThumbnailCache(maxEntries: 2)
+        let img1 = NSImage(size: NSSize(width: 10, height: 10))
+        let img2 = NSImage(size: NSSize(width: 20, height: 20))
+        let img3 = NSImage(size: NSSize(width: 30, height: 30))
+
+        cache.store(img1, for: 1)
+        cache.store(img2, for: 2)
+        _ = cache.image(for: 1)
+        cache.store(img3, for: 3)
+
+        #expect(cache.image(for: 1) != nil)
+        #expect(cache.image(for: 3) != nil)
+        #expect(cache.image(for: 2) == nil)
+    }
+
+    @MainActor
+    @Test("SwitcherOverlayView renders cleanly in both App and Window modes")
+    func overlayViewRendersCleanly() throws {
+        let prefs = makePreferences()
+        prefs.appearance = .classicGnome
+        prefs.previewTrayBehavior = .immediate
+
+        let state = SwitcherState()
+        state.isVisible = true
+        state.isTrayVisible = true
+        state.selectedAppIndex = 1
+        state.selectedWindowIndex = 0
+        state.focusLevel = .apps
+        state.hasAccessibilityPermission = true
+        state.hasScreenRecordingPermission = true
+
+        func appIcon(path: String, fallbackSymbol: String) -> NSImage {
+            if FileManager.default.fileExists(atPath: path) {
+                return NSWorkspace.shared.icon(forFile: path)
+            }
+            return NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: nil) ?? makeIcon()
+        }
+
+        func mockBrowserThumb(headerColor: NSColor, accentColor: NSColor, bannerTitle: String) -> NSImage {
+            let size = NSSize(width: 540, height: 346)
+            return NSImage(size: size, flipped: false) { rect in
+                NSColor.white.setFill()
+                rect.fill()
+
+                // Browser toolbar
+                NSColor(calibratedWhite: 0.92, alpha: 1).setFill()
+                NSRect(x: 0, y: rect.height - 34, width: rect.width, height: 34).fill()
+                NSColor(calibratedWhite: 0.99, alpha: 1).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 56, y: rect.height - 26, width: rect.width - 90, height: 18), xRadius: 4, yRadius: 4).fill()
+
+                // Hero header banner
+                headerColor.setFill()
+                NSRect(x: 20, y: rect.height - 175, width: rect.width - 40, height: 118).fill()
+
+                accentColor.setFill()
+                NSRect(x: 20, y: rect.height - 175, width: rect.width - 40, height: 18).fill()
+
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.boldSystemFont(ofSize: 24),
+                    .foregroundColor: NSColor.white
+                ]
+                NSString(string: bannerTitle).draw(at: NSPoint(x: 38, y: rect.height - 120), withAttributes: attrs)
+
+                // Content cards
+                NSColor(calibratedWhite: 0.90, alpha: 1).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 20, y: 24, width: 235, height: 120), xRadius: 6, yRadius: 6).fill()
+                NSBezierPath(roundedRect: NSRect(x: 275, y: 24, width: 245, height: 120), xRadius: 6, yRadius: 6).fill()
+                return true
+            }
+        }
+
+        let thumb1 = mockBrowserThumb(
+            headerColor: NSColor(calibratedRed: 0.16, green: 0.34, blue: 0.68, alpha: 1),
+            accentColor: NSColor(calibratedRed: 0.95, green: 0.56, blue: 0.12, alpha: 1),
+            bannerTitle: "GNOME 3 — Made of Easy"
+        )
+        let thumb2 = mockBrowserThumb(
+            headerColor: NSColor(calibratedRed: 0.28, green: 0.62, blue: 0.22, alpha: 1),
+            accentColor: NSColor(calibratedRed: 0.18, green: 0.45, blue: 0.78, alpha: 1),
+            bannerTitle: "GNOME Desktop Project"
+        )
+
+        state.apps = [
+            AppGroup(pid: 1, bundleIdentifier: "com.apple.Terminal", name: "Terminal", icon: appIcon(path: "/System/Applications/Utilities/Terminal.app", fallbackSymbol: "terminal"), windows: [
+                WindowItem(windowID: 1, pid: 1, title: "zsh — AltTab-MacOS", bounds: CGRect(x: 0, y: 0, width: 900, height: 600))
+            ]),
+            AppGroup(pid: 2, bundleIdentifier: "org.mozilla.firefox", name: "Firefox", icon: appIcon(path: "/Applications/Safari.app", fallbackSymbol: "globe"), windows: [
+                WindowItem(windowID: 2, pid: 2, title: "GNOME 3 – Made of Easy – Mozilla Firefox", bounds: CGRect(x: 0, y: 0, width: 1280, height: 820), thumbnail: thumb1),
+                WindowItem(windowID: 3, pid: 2, title: "GNOME: The Free Software Desktop Project", bounds: CGRect(x: 0, y: 0, width: 1280, height: 820), thumbnail: thumb2)
+            ]),
+            AppGroup(pid: 3, bundleIdentifier: "com.apple.systempreferences", name: "System Settings", icon: appIcon(path: "/System/Applications/System Settings.app", fallbackSymbol: "gear"), windows: [
+                WindowItem(windowID: 4, pid: 3, title: "Displays", bounds: CGRect(x: 0, y: 0, width: 800, height: 600))
+            ]),
+            AppGroup(pid: 4, bundleIdentifier: "com.apple.TextEdit", name: "TextEdit", icon: appIcon(path: "/System/Applications/TextEdit.app", fallbackSymbol: "doc.text"), windows: [
+                WindowItem(windowID: 5, pid: 4, title: "notes.txt", bounds: CGRect(x: 0, y: 0, width: 700, height: 600))
+            ]),
+            AppGroup(pid: 5, bundleIdentifier: "com.apple.news", name: "News", icon: appIcon(path: "/System/Applications/News.app", fallbackSymbol: "newspaper"), windows: [
+                WindowItem(windowID: 6, pid: 5, title: "Today", bounds: CGRect(x: 0, y: 0, width: 1000, height: 700))
+            ])
+        ]
+
+        func renderToPNG(filename: String) throws {
+            let canvas = ZStack {
+                // GNOME 3 striped blue desktop wallpaper backdrop for visual verification
+                HStack(spacing: 0) {
+                    ForEach(0..<18, id: \.self) { i in
+                        LinearGradient(
+                            colors: i % 2 == 0
+                                ? [Color(red: 0.25, green: 0.45, blue: 0.72), Color(red: 0.16, green: 0.30, blue: 0.56)]
+                                : [Color(red: 0.29, green: 0.50, blue: 0.78), Color(red: 0.19, green: 0.35, blue: 0.62)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                }
+                SwitcherOverlayView(state: state, preferences: prefs)
+            }
+            .frame(width: 1120, height: 680)
+
+            let renderer = ImageRenderer(content: canvas)
+            renderer.scale = 2.0
+            let cgImage = try #require(renderer.cgImage)
+            #expect(cgImage.width > 1000)
+
+            if let outDir = ProcessInfo.processInfo.environment["GNOMETAB_RENDER_PREVIEW_DIR"] {
+                let rep = NSBitmapImageRep(cgImage: cgImage)
+                if let data = rep.representation(using: .png, properties: [:]) {
+                    let url = URL(fileURLWithPath: outDir).appendingPathComponent(filename)
+                    try data.write(to: url)
+                }
+            }
+        }
+
+        // Snapshot 1: App Mode (matching GNOME 3 screenshot)
+        try renderToPNG(filename: "preview_app_mode.png")
+
+        // Snapshot 2: Window Mode (focused on 2nd window thumbnail)
+        state.focusLevel = .windows
+        state.selectedWindowIndex = 1
+        try renderToPNG(filename: "preview_window_mode.png")
+    }
+}
