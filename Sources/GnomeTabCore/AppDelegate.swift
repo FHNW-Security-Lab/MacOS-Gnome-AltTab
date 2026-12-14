@@ -15,6 +15,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
+    private var appSwitchLayoutObserver: NSObjectProtocol?
 
     private var shortcutStatusMenuItem: NSMenuItem?
     private var tilingToggleMenuItem: NSMenuItem?
@@ -82,6 +83,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             keyboardLayout.installAndActivate()
         }
 
+        appSwitchLayoutObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.preferences.enforceAltGrWEurAcrossApps else { return }
+            self.keyboardLayout.ensureActiveIfNeeded()
+        }
+
         preferences.$triggerModifier
             .combineLatest(preferences.$alsoInterceptCommandTab, preferences.$windowTilingEnabled)
             .receive(on: DispatchQueue.main)
@@ -92,6 +102,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        if let obs = appSwitchLayoutObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+            appSwitchLayoutObserver = nil
+        }
         hotkeyManager?.stop()
         scrollReverser.stop()
         controller.stopTracking()
@@ -235,10 +249,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         tilingToggleMenuItem?.state = preferences.windowTilingEnabled ? .on : .off
         scrollReverserToggleMenuItem?.state = preferences.scrollReverserEnabled ? .on : .off
-        altGrLayoutMenuItem?.state = keyboardLayout.status.isSelected ? .on : .off
-        altGrLayoutMenuItem?.title = keyboardLayout.status.isInstalled
-            ? "Keyboard: AltGr WEur v1.5"
-            : "Install & Activate AltGr WEur v1.5"
+        altGrLayoutMenuItem?.state = keyboardLayout.status.isActiveAndDefault ? .on : .off
+        altGrLayoutMenuItem?.title = keyboardLayout.status.isActiveAndDefault
+            ? "Keyboard: AltGr WEur v1.5 (Default)"
+            : (keyboardLayout.status.isInstalled
+                ? "Set AltGr WEur v1.5 as Default"
+                : "Install & Set AltGr WEur v1.5 Default")
     }
 
     @objc private func toggleWindowTiling() {

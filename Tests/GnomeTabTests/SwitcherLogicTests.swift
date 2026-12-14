@@ -662,4 +662,38 @@ struct SwitcherLogicTests {
         #expect(!FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.keylayout").path))
         #expect(!manager.status.isInstalledInUser)
     }
+
+    @Test("HIToolboxLayoutUpdater promotes AltGr WEur to macOS default while preserving non-keyboard input methods")
+    func hiToolboxDefaultLayoutPromotion() {
+        let existingEnabled: [[String: Any]] = [
+            ["InputSourceKind": "Keyboard Layout", "KeyboardLayout ID": 15000, "KeyboardLayout Name": "USInternational-PC"],
+            ["InputSourceKind": "Non Keyboard Input Method", "Bundle ID": "com.apple.CharacterPaletteIM"],
+            ["InputSourceKind": "Non Keyboard Input Method", "Bundle ID": "com.apple.PressAndHold"]
+        ]
+
+        #expect(!HIToolboxLayoutUpdater.isDefaultLayout(in: existingEnabled))
+
+        // Promote as #1 default while keeping USInternational-PC as secondary
+        let promoted = HIToolboxLayoutUpdater.updatedEnabledSources(from: existingEnabled, disableOtherLayouts: false)
+        #expect(HIToolboxLayoutUpdater.isDefaultLayout(in: promoted))
+        #expect(promoted.count == 4)
+        #expect((promoted[0]["KeyboardLayout ID"] as? Int) == -19905)
+        #expect((promoted[1]["KeyboardLayout ID"] as? Int) == 15000)
+
+        // Sole layout mode drops other keyboard layouts while keeping non-keyboard input methods
+        let sole = HIToolboxLayoutUpdater.updatedEnabledSources(from: existingEnabled, disableOtherLayouts: true)
+        #expect(HIToolboxLayoutUpdater.isDefaultLayout(in: sole))
+        #expect(sole.count == 3)
+        #expect(sole.filter(HIToolboxLayoutUpdater.isKeyboardLayoutEntry).count == 1)
+
+        // Selected sources replaces only the Keyboard Layout entry
+        let existingSelected: [[String: Any]] = [
+            ["InputSourceKind": "Non Keyboard Input Method", "Bundle ID": "com.apple.PressAndHold"],
+            ["InputSourceKind": "Keyboard Layout", "KeyboardLayout ID": 15000, "KeyboardLayout Name": "USInternational-PC"]
+        ]
+        let updatedSelected = HIToolboxLayoutUpdater.updatedSelectedSources(from: existingSelected)
+        #expect(updatedSelected.count == 2)
+        #expect(updatedSelected.contains { HIToolboxLayoutUpdater.isAltGrEntry($0) })
+        #expect(updatedSelected.contains { ($0["Bundle ID"] as? String) == "com.apple.PressAndHold" })
+    }
 }

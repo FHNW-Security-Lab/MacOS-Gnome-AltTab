@@ -32,6 +32,7 @@ public final class PreferencesStore: ObservableObject {
         static let reverseVerticalScroll = "gnometab.reverseVerticalScroll"
         static let reverseHorizontalScroll = "gnometab.reverseHorizontalScroll"
         static let autoActivateAltGrWEur = "gnometab.autoActivateAltGrWEur"
+        static let enforceAltGrWEurAcrossApps = "gnometab.enforceAltGrWEurAcrossApps"
         static let reserveRightOptionForAltGr = "gnometab.reserveRightOptionForAltGr"
         static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
@@ -128,6 +129,10 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(autoActivateAltGrWEur, forKey: Keys.autoActivateAltGrWEur) }
     }
 
+    @Published public var enforceAltGrWEurAcrossApps: Bool {
+        didSet { defaults.set(enforceAltGrWEurAcrossApps, forKey: Keys.enforceAltGrWEurAcrossApps) }
+    }
+
     @Published public var reserveRightOptionForAltGr: Bool {
         didSet { defaults.set(reserveRightOptionForAltGr, forKey: Keys.reserveRightOptionForAltGr) }
     }
@@ -166,6 +171,7 @@ public final class PreferencesStore: ObservableObject {
         self.reverseVerticalScroll = defaults.object(forKey: Keys.reverseVerticalScroll) as? Bool ?? true
         self.reverseHorizontalScroll = defaults.object(forKey: Keys.reverseHorizontalScroll) as? Bool ?? false
         self.autoActivateAltGrWEur = defaults.object(forKey: Keys.autoActivateAltGrWEur) as? Bool ?? false
+        self.enforceAltGrWEurAcrossApps = defaults.object(forKey: Keys.enforceAltGrWEurAcrossApps) as? Bool ?? false
         self.reserveRightOptionForAltGr = defaults.object(forKey: Keys.reserveRightOptionForAltGr) as? Bool ?? false
 
         if Bundle.main.bundleURL.pathExtension == "app" {
@@ -219,6 +225,7 @@ public final class PreferencesStore: ObservableObject {
         reverseVerticalScroll = true
         reverseHorizontalScroll = false
         autoActivateAltGrWEur = false
+        enforceAltGrWEurAcrossApps = false
         reserveRightOptionForAltGr = false
         setLaunchAtLogin(true)
     }

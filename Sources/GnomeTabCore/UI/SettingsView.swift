@@ -216,19 +216,21 @@ public struct SettingsView: View {
         return Form {
             Section("AltGr WEur v1.5 Keyboard Layout") {
                 HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: status.isSelected ? "checkmark.circle.fill" : (status.isInstalled ? "keyboard.fill" : "keyboard.badge.ellipsis"))
+                    Image(systemName: status.isActiveAndDefault ? "checkmark.circle.fill" : (status.isSelected ? "exclamationmark.circle.fill" : (status.isInstalled ? "keyboard.fill" : "keyboard.badge.ellipsis")))
                         .font(.title2)
-                        .foregroundColor(status.isSelected ? .green : (status.isInstalled ? .blue : .secondary))
+                        .foregroundColor(status.isActiveAndDefault ? .green : (status.isSelected ? .orange : (status.isInstalled ? .blue : .secondary)))
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("AltGr WEur v1.5")
                             .font(.headline)
                         Text(
-                            status.isSelected
-                                ? "Active input source (\(status.installLocationDescription))"
-                                : (status.isInstalled
-                                    ? "Installed in \(status.installLocationDescription) • Current layout: \(status.currentLayoutName)"
-                                    : "Bundled inside GnomeTab • Current layout: \(status.currentLayoutName)")
+                            status.isActiveAndDefault
+                                ? "Active & macOS default layout (\(status.installLocationDescription))"
+                                : (status.isSelected
+                                    ? "Active now, but not macOS default • Click to promote as #1 default"
+                                    : (status.isInstalled
+                                        ? "Installed in \(status.installLocationDescription) • Current layout: \(status.currentLayoutName)"
+                                        : "Bundled inside GnomeTab • Current layout: \(status.currentLayoutName)"))
                         )
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -236,13 +238,13 @@ public struct SettingsView: View {
 
                     Spacer()
 
-                    if status.isSelected {
-                        Text("Active")
+                    if status.isActiveAndDefault {
+                        Text("Default")
                             .font(.caption.weight(.semibold))
                             .foregroundColor(.green)
                     } else {
-                        Button(status.isInstalled ? "Activate" : "Install & Activate") {
-                            keyboardLayout.installAndActivate()
+                        Button(status.isSelected ? "Set as Default" : (status.isInstalled ? "Set as Default" : "Install & Set Default")) {
+                            keyboardLayout.installAndActivate(disableOtherLayouts: false)
                         }
                     }
                 }
@@ -255,12 +257,17 @@ public struct SettingsView: View {
                 }
 
                 HStack {
-                    Button("Open macOS Keyboard Settings") {
+                    Button("Make Sole Default Layout") {
+                        keyboardLayout.installAndActivate(disableOtherLayouts: true)
+                    }
+                    .help("Sets AltGr WEur v1.5 as default and disables other macOS keyboard layouts so apps never switch away.")
+
+                    Button("Keyboard Settings") {
                         keyboardLayout.openKeyboardSettings()
                     }
                     Spacer()
                     if status.isInstalledInUser && !status.isInstalledInSystem {
-                        Button("Remove User Layout", role: .destructive) {
+                        Button("Remove", role: .destructive) {
                             keyboardLayout.uninstallUserLayout()
                         }
                     }
@@ -271,9 +278,10 @@ public struct SettingsView: View {
             }
 
             Section("Behavior") {
-                Toggle("Activate AltGr WEur v1.5 automatically at launch", isOn: $preferences.autoActivateAltGrWEur)
+                Toggle("Activate & set AltGr WEur v1.5 as default at launch", isOn: $preferences.autoActivateAltGrWEur)
+                Toggle("Keep AltGr WEur v1.5 active across all app switches", isOn: $preferences.enforceAltGrWEurAcrossApps)
                 Toggle("Reserve Right Option (AltGr) for typing symbols (¡ ² ³ |)", isOn: $preferences.reserveRightOptionForAltGr)
-                Text("When enabled, Right Option stays dedicated to AltGr WEur characters while Left Option triggers GnomeTab shortcuts.")
+                Text("Keeping it active across app switches prevents macOS's per-app input memory from reverting individual apps back to U.S. or other layouts.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
