@@ -38,28 +38,43 @@ public enum TriggerModifier: String, CaseIterable, Codable, Identifiable, Sendab
 
 /// Controls when the window thumbnail tray appears below the selected app icon.
 public enum PreviewTrayBehavior: String, CaseIterable, Codable, Identifiable, Sendable {
+    case manual = "manual"
     case immediate = "immediate"
     case shortDelay = "shortDelay"
     case gnomeDelay = "gnomeDelay"
-    case manual = "manual"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .immediate: return "Immediately"
-        case .shortDelay: return "After 150 ms"
-        case .gnomeDelay: return "After 450 ms (Classic GNOME)"
-        case .manual: return "Only on ↓ or `"
+        case .manual: return "Hidden by default (open on ↓ or ~ / `)"
+        case .immediate: return "Show immediately"
+        case .shortDelay: return "Show after 150 ms"
+        case .gnomeDelay: return "Show after 450 ms (Classic GNOME)"
         }
     }
 
     public var delaySeconds: TimeInterval? {
         switch self {
+        case .manual: return nil
         case .immediate: return 0
         case .shortDelay: return 0.15
         case .gnomeDelay: return 0.45
-        case .manual: return nil
+        }
+    }
+}
+
+/// Controls which application tile is initially highlighted when opening the app switcher.
+public enum InitialAppSelection: String, CaseIterable, Codable, Identifiable, Sendable {
+    case firstApp = "firstApp"
+    case secondApp = "secondApp"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .firstApp: return "First (current) app"
+        case .secondApp: return "Second (previous) app"
         }
     }
 }

@@ -209,7 +209,12 @@ public final class SwitcherController {
             } else if reverse {
                 state.selectedAppIndex = apps.count - 1
             } else {
-                state.selectedAppIndex = 1
+                switch preferences.initialAppSelection {
+                case .firstApp:
+                    state.selectedAppIndex = 0
+                case .secondApp:
+                    state.selectedAppIndex = 1
+                }
             }
             state.selectedWindowIndex = 0
             configureTrayVisibilityForSelectedApp(forceOpen: false)

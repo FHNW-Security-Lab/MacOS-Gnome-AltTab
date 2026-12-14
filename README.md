@@ -2,8 +2,8 @@
 
 **GnomeTab** brings the classic GNOME Shell grouped Alt+Tab application switcher to macOS:
 
-- **Top Application Bar**: Groups running apps by application, sorted by most-recently-used (MRU), with a crisp highlight tile and downward triangle (`▼`) beneath the selected app.
-- **Anchored Window Preview Tray**: Displays live window thumbnails (via macOS `ScreenCaptureKit`) for the selected application directly beneath its app icon, with full titles below each preview.
+- **Top Application Bar**: Groups running apps by application, sorted by most-recently-used (MRU), with a crisp highlight tile and downward triangle (`▼`) beneath the selected app. Starts on the first (current) app by default (configurable between **First (current) app** and **Second (previous) app** in Settings).
+- **Anchored Window Preview Tray**: Hidden by default on `⌥+Tab` (configurable in Settings under **Window previews on open**) and expands on demand with `↓` or `⌥+~` / `⌥+` `` ` `` to show live window thumbnails (via macOS `ScreenCaptureKit`) directly beneath the selected app icon. Pressing `⌥+~` opens the tray immediately and cycles only the current app's windows.
 - **Native GNOME Keyboard Ergonomics**:
   - `⌥ Option + Tab` (or `⌘ Command + Tab` / `⌃ Control + Tab`, configurable in Settings): Switch between grouped applications.
   - `⌥ Option + Shift + Tab`: Cycle applications backward.
@@ -34,7 +34,7 @@
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.4.2-macos-arm64.dmg` (or `GnomeTab-v1.4.2-macos-arm64.zip`).
+1. Download `GnomeTab-v1.4.3-macos-arm64.dmg` (or `GnomeTab-v1.4.3-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash

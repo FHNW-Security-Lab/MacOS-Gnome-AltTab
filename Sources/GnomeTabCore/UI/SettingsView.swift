@@ -76,11 +76,17 @@ public struct SettingsView: View {
                     Toggle("Also replace macOS Command (⌘) + Tab", isOn: $preferences.alsoInterceptCommandTab)
                 }
 
+                Picker("Initial cursor position", selection: $preferences.initialAppSelection) {
+                    ForEach(InitialAppSelection.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Navigation Cheat Sheet")
                         .font(.caption.weight(.semibold))
                         .foregroundColor(.secondary)
-                    Text("\(preferences.triggerModifier.symbol)+Tab: Switch apps  •  \(preferences.triggerModifier.symbol)+` (or ↓): Cycle app windows  •  ←/→: Navigate  •  Q: Quit app  •  W: Close window  •  Esc: Cancel")
+                    Text("\(preferences.triggerModifier.symbol)+Tab: Switch apps  •  \(preferences.triggerModifier.symbol)+~ / ` (or ↓): Cycle app windows  •  ←/→: Navigate  •  Q: Quit app  •  W: Close window  •  Esc: Cancel")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -88,11 +94,15 @@ public struct SettingsView: View {
             }
 
             Section("Window Preview Tray") {
-                Picker("Expand window previews", selection: $preferences.previewTrayBehavior) {
+                Picker("Window previews on open", selection: $preferences.previewTrayBehavior) {
                     ForEach(PreviewTrayBehavior.allCases) { behavior in
                         Text(behavior.displayName).tag(behavior)
                     }
                 }
+
+                Text("When hidden by default, pressing ↓ expands previews for the selected app and \(preferences.triggerModifier.symbol)+~ cycles only the current app's windows.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                 Toggle("Show preview tray for single-window apps", isOn: $preferences.showTrayForSingleWindow)
                 Toggle("Include minimized windows", isOn: $preferences.includeMinimizedWindows)
                 Toggle("Include windows from other Spaces", isOn: $preferences.includeOtherSpacesWindows)

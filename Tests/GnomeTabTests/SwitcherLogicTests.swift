@@ -68,9 +68,40 @@ struct SwitcherLogicTests {
         return [terminal, firefox, settings, editor]
     }
 
-    @Test("Opening app switcher selects 2nd MRU app and shows window tray immediately")
+    @Test("Opening app switcher with default settings selects first app and keeps preview tray hidden")
+    func openAppsDefaultsToFirstAppWithHiddenTray() {
+        let prefs = makePreferences()
+        let controller = SwitcherController(preferences: prefs)
+        let apps = makeSampleApps()
+
+        controller.openWithApps(apps, mode: .apps, reverse: false, sticky: false)
+
+        #expect(controller.state.isVisible)
+        #expect(controller.state.focusLevel == .apps)
+        #expect(controller.state.selectedAppIndex == 0)
+        #expect(controller.state.selectedWindowIndex == 0)
+        #expect(!controller.state.isTrayVisible)
+
+        // Pressing ↓ expands the preview tray for the selected app; ↑ collapses it again.
+        controller.enterWindowTray()
+        #expect(controller.state.isTrayVisible)
+        #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.selectedAppIndex == 0)
+
+        controller.exitWindowTray()
+        #expect(!controller.state.isTrayVisible)
+        #expect(controller.state.focusLevel == .apps)
+
+        // Stepping to the next app keeps the tray collapsed until ↓ or ~ is pressed.
+        controller.stepApp(reverse: false)
+        #expect(controller.state.selectedAppIndex == 1)
+        #expect(!controller.state.isTrayVisible)
+    }
+
+    @Test("Opening app switcher selects 2nd MRU app and shows window tray immediately when configured")
     func openAppsSelectsSecondMostRecentAppAndShowsTrayImmediately() {
         let prefs = makePreferences()
+        prefs.initialAppSelection = .secondApp
         prefs.previewTrayBehavior = .immediate
         prefs.showTrayForSingleWindow = true
 
@@ -102,14 +133,20 @@ struct SwitcherLogicTests {
         let controller = SwitcherController(preferences: prefs)
         controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
 
+        #expect(controller.state.selectedAppIndex == 0)
+        controller.stepApp(reverse: false) // 1 (Firefox with 3 windows)
+        #expect(controller.state.selectedAppIndex == 1)
+
         controller.stepWindow(reverse: false)
         #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.isTrayVisible)
         #expect(controller.state.selectedWindowIndex == 1)
 
         controller.stepApp(reverse: false)
         #expect(controller.state.selectedAppIndex == 2)
         #expect(controller.state.selectedWindowIndex == 0)
         #expect(controller.state.focusLevel == .apps)
+        #expect(!controller.state.isTrayVisible)
 
         controller.stepApp(reverse: false) // 3
         controller.stepApp(reverse: false) // 0
@@ -124,9 +161,11 @@ struct SwitcherLogicTests {
         let prefs = makePreferences()
         let controller = SwitcherController(preferences: prefs)
         controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
+        controller.stepApp(reverse: false) // Firefox (3 windows)
 
         controller.stepWindow(reverse: false)
         #expect(controller.state.focusLevel == .windows)
+        #expect(controller.state.isTrayVisible)
         #expect(controller.state.selectedWindowIndex == 1)
 
         controller.stepWindow(reverse: false)
@@ -146,6 +185,8 @@ struct SwitcherLogicTests {
         let controller = SwitcherController(preferences: prefs)
         controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
 
+        #expect(!controller.state.isTrayVisible)
+        controller.stepApp(reverse: false) // Firefox (3 windows)
         #expect(!controller.state.isTrayVisible)
 
         controller.enterWindowTray()
@@ -167,13 +208,13 @@ struct SwitcherLogicTests {
         #expect(controller.state.selectedAppIndex == 2)
     }
 
-    @Test("Alt+Backtick opens directly into current app's 2nd window")
+    @Test("Alt+Backtick opens directly into current app's 2nd window and cycles only that app")
     func openCurrentAppWindowsDirectlyTargetsCurrentAppSecondWindow() {
         let prefs = makePreferences()
         let controller = SwitcherController(preferences: prefs)
 
         var apps = makeSampleApps()
-        apps.swapAt(0, 1)
+        apps.swapAt(0, 1) // Firefox (3 windows) is now the active/first app
 
         controller.openWithApps(apps, mode: .windows, reverse: false, sticky: false)
 
@@ -181,6 +222,14 @@ struct SwitcherLogicTests {
         #expect(controller.state.focusLevel == .windows)
         #expect(controller.state.selectedWindowIndex == 1)
         #expect(controller.state.isTrayVisible)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.selectedAppIndex == 0)
+        #expect(controller.state.selectedWindowIndex == 2)
+
+        controller.stepWindow(reverse: false)
+        #expect(controller.state.selectedAppIndex == 0)
+        #expect(controller.state.selectedWindowIndex == 0)
     }
 
     @Test("App and window sorting follows MRU with active app pinned first")
@@ -461,7 +510,8 @@ struct SwitcherLogicTests {
         let prefs = makePreferences()
         #expect(prefs.triggerModifier == .option)
         #expect(prefs.alsoInterceptCommandTab == false)
-        #expect(prefs.previewTrayBehavior == .immediate)
+        #expect(prefs.initialAppSelection == .firstApp)
+        #expect(prefs.previewTrayBehavior == .manual)
         #expect(prefs.showTrayForSingleWindow == true)
         #expect(prefs.includeMinimizedWindows == true)
         #expect(prefs.includeOtherSpacesWindows == false)
@@ -487,6 +537,7 @@ struct SwitcherLogicTests {
         #expect(prefs.macBookKeyboardLinuxModifiers == false)
     }
 
+    @MainActor
     @Test("Instant window discovery completes rapidly without blocking AX IPC")
     func instantDiscoveryLatencyIsLow() {
         let prefs = makePreferences()
@@ -511,18 +562,18 @@ struct SwitcherLogicTests {
         let controller = SwitcherController(preferences: prefs)
         controller.openWithApps(makeSampleApps(), mode: .apps, reverse: false, sticky: false)
 
-        #expect(controller.state.selectedAppIndex == 1)
+        #expect(controller.state.selectedAppIndex == 0)
         #expect(controller.state.selectedWindowIndex == 0)
         #expect(controller.state.focusLevel == .apps)
 
         // Hovering and clicking apps or windows must be complete no-ops when mouse interaction is disabled.
         controller.selectAppByHover(index: 2)
         controller.selectWindowByHover(index: 1)
-        controller.activateAppByClick(index: 0)
+        controller.activateAppByClick(index: 1)
         controller.activateWindowByClick(index: 2)
 
         #expect(controller.state.isVisible == true)
-        #expect(controller.state.selectedAppIndex == 1)
+        #expect(controller.state.selectedAppIndex == 0)
         #expect(controller.state.selectedWindowIndex == 0)
         #expect(controller.state.focusLevel == .apps)
     }
@@ -630,6 +681,7 @@ struct SwitcherLogicTests {
         #expect(scrollEvent.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 9)
     }
 
+    @MainActor
     @Test("KeyboardLayoutManager matches AltGr WEur and distinguishes Right Option (AltGr) from Left Option")
     func altGrWEurMatchingAndRightOptionDetection() throws {
         // Input source matching

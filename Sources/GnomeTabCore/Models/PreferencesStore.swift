@@ -11,6 +11,7 @@ public final class PreferencesStore: ObservableObject {
     private enum Keys {
         static let triggerModifier = "gnometab.triggerModifier"
         static let alsoInterceptCommandTab = "gnometab.alsoInterceptCommandTab"
+        static let initialAppSelection = "gnometab.initialAppSelection"
         static let previewTrayBehavior = "gnometab.previewTrayBehavior"
         static let showTrayForSingleWindow = "gnometab.showTrayForSingleWindow"
         static let showAppsWithoutWindows = "gnometab.showAppsWithoutWindows"
@@ -46,6 +47,10 @@ public final class PreferencesStore: ObservableObject {
 
     @Published public var alsoInterceptCommandTab: Bool {
         didSet { defaults.set(alsoInterceptCommandTab, forKey: Keys.alsoInterceptCommandTab) }
+    }
+
+    @Published public var initialAppSelection: InitialAppSelection {
+        didSet { defaults.set(initialAppSelection.rawValue, forKey: Keys.initialAppSelection) }
     }
 
     @Published public var previewTrayBehavior: PreviewTrayBehavior {
@@ -160,8 +165,10 @@ public final class PreferencesStore: ObservableObject {
         self.triggerModifier = defaults.string(forKey: Keys.triggerModifier)
             .flatMap(TriggerModifier.init(rawValue:)) ?? .option
         self.alsoInterceptCommandTab = defaults.object(forKey: Keys.alsoInterceptCommandTab) as? Bool ?? false
+        self.initialAppSelection = defaults.string(forKey: Keys.initialAppSelection)
+            .flatMap(InitialAppSelection.init(rawValue:)) ?? .firstApp
         self.previewTrayBehavior = defaults.string(forKey: Keys.previewTrayBehavior)
-            .flatMap(PreviewTrayBehavior.init(rawValue:)) ?? .immediate
+            .flatMap(PreviewTrayBehavior.init(rawValue:)) ?? .manual
         self.showTrayForSingleWindow = defaults.object(forKey: Keys.showTrayForSingleWindow) as? Bool ?? true
         self.showAppsWithoutWindows = defaults.object(forKey: Keys.showAppsWithoutWindows) as? Bool ?? false
         self.includeMinimizedWindows = defaults.object(forKey: Keys.includeMinimizedWindows) as? Bool ?? true
@@ -223,7 +230,8 @@ public final class PreferencesStore: ObservableObject {
     public func resetDefaults() {
         triggerModifier = .option
         alsoInterceptCommandTab = false
-        previewTrayBehavior = .immediate
+        initialAppSelection = .firstApp
+        previewTrayBehavior = .manual
         showTrayForSingleWindow = true
         showAppsWithoutWindows = false
         includeMinimizedWindows = true

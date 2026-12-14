@@ -271,9 +271,13 @@ public struct SwitcherOverlayView: View {
                 }
 
                 if !state.apps.isEmpty {
-                    // Keep the top app bar at a rock-steady vertical position so switching between apps
-                    // with and without open windows never causes the icons to jump vertically.
-                    let stableTopOffset = max(56, ((geo.size.height - (metrics.appIconSize + metrics.thumbnailHeight + 172)) * 0.42).rounded())
+                    // Keep the top app bar centered cleanly and rock-steady vertically so pressing ↓
+                    // to open the window preview tray never causes the top app icons to jump.
+                    let topBarHeight = metrics.appIconSize + 74
+                    let expandedTotalHeight = topBarHeight + 14 + metrics.thumbnailHeight + 88
+                    let centeredTop = ((geo.size.height - topBarHeight) * 0.44).rounded()
+                    let maxTopForExpandedTray = (geo.size.height - expandedTotalHeight - 36).rounded()
+                    let stableTopOffset = max(56, min(centeredTop, maxTopForExpandedTray))
                     VStack(alignment: .leading, spacing: 14) {
                         // 1. Top GNOME Application Bar
                         appBarView(metrics: metrics, palette: palette, showingTray: showTray)
