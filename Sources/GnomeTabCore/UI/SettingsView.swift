@@ -526,6 +526,31 @@ public struct SettingsView: View {
                 .padding(.vertical, 4)
             }
 
+            Section("Update Persistence (Code Signing)") {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: permissions.codeSigningStatus.isPersistentCertificate ? "checkmark.seal.fill" : "exclamationmark.shield.fill")
+                        .font(.title2)
+                        .foregroundColor(permissions.codeSigningStatus.isPersistentCertificate ? .green : .orange)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(
+                            permissions.codeSigningStatus.isPersistentCertificate
+                                ? "Signed with \(permissions.codeSigningStatus.authorityName ?? "Certificate")"
+                                : "Ad-Hoc Signed (Permissions Reset on Update)"
+                        )
+                        .font(.headline)
+                        Text(
+                            permissions.codeSigningStatus.isPersistentCertificate
+                                ? "macOS preserves Accessibility & Screen Recording permissions automatically across updates signed with this certificate."
+                                : "Ad-hoc builds change binary hash on every update, causing macOS TCC to revoke permissions. Run ./Scripts/setup-signing-cert.sh once and rebuild with ./Scripts/build-app.sh release --install."
+                        )
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
             Section {
                 HStack {
                     Text("macOS may require restarting GnomeTab after enabling Screen Recording.")

@@ -34,14 +34,21 @@ basicConstraints = critical, CA:false
 subjectKeyIdentifier = hash
 EOF
 
+# Prefer macOS system LibreSSL (/usr/bin/openssl) so PKCS#12 export stays 100% compatible with /usr/bin/security import
+# (Homebrew OpenSSL 3/4 defaults to PBES2/AES-256 which macOS security import rejects without -legacy).
+OPENSSL_BIN="/usr/bin/openssl"
+if [[ ! -x "$OPENSSL_BIN" ]]; then
+    OPENSSL_BIN="openssl"
+fi
+
 echo "==> Generating self-signed code signing certificate \"$CERT_NAME\"..."
-openssl req -x509 -newkey rsa:2048 -nodes \
+"$OPENSSL_BIN" req -x509 -newkey rsa:2048 -nodes \
     -keyout "$TMP_DIR/key.pem" \
     -out "$TMP_DIR/cert.pem" \
     -days 3650 \
     -config "$TMP_DIR/cert.cnf" 2>/dev/null
 
-openssl pkcs12 -export \
+"$OPENSSL_BIN" pkcs12 -export \
     -out "$TMP_DIR/cert.p12" \
     -inkey "$TMP_DIR/key.pem" \
     -in "$TMP_DIR/cert.pem" \

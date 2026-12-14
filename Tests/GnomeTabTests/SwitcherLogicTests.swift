@@ -891,5 +891,36 @@ struct SwitcherLogicTests {
         #expect(btKB.hidutilMatchJSON.contains(#""Built-In":false"#))
         #expect(btKB.hidutilMatchJSON.contains(#""VendorID":1133"#))
         #expect(!btKB.hidutilMatchJSON.contains("LocationID"))
+
+        // 7. Hot-plug / wake race regression: when live IORegistry pairs are still empty on attach,
+        // effectiveSystemModifierPairs falls back to persisted CFPreferences pairs so external keyboards never double-swap.
+        let effectiveDuringHotplug = ModifierRemapper.effectiveSystemModifierPairs(
+            livePairs: [],
+            persistedPairs: sysCtrlCmdSwap
+        )
+        let extHotplugComposed = ModifierRemapper.composeUserKeyMapping(
+            desired: ModifierRemapper.externalKeyboardMappings,
+            systemPairs: effectiveDuringHotplug
+        )
+        #expect(extHotplugComposed.isEmpty)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: sysCtrlCmdSwap, user: extHotplugComposed) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: sysCtrlCmdSwap, user: extHotplugComposed) == HIDModifierUsage.leftControl)
+
+        // When live IORegistry pairs are present, they take precedence over persisted pairs.
+        let customLive = [HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftCommand)]
+        #expect(ModifierRemapper.effectiveSystemModifierPairs(livePairs: customLive, persistedPairs: sysCtrlCmdSwap) == customLive)
+
+        // 8. Order-independent UserKeyMapping drift detection:
+        #expect(ModifierRemapper.mappingsMatch(
+            [
+                HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.leftOption)
+            ],
+            [
+                HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.leftOption),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl)
+            ]
+        ))
+        #expect(!ModifierRemapper.mappingsMatch(sysCtrlCmdSwap, []))
     }
 }

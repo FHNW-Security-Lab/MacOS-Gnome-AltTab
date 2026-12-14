@@ -3,6 +3,18 @@ import ApplicationServices
 import Combine
 import CoreGraphics
 import Foundation
+import Security
+
+/// Code-signing posture of the currently running GnomeTab bundle (determines whether macOS TCC preserves permissions across updates).
+public struct CodeSigningStatus: Equatable, Sendable {
+    public let isPersistentCertificate: Bool
+    public let authorityName: String?
+
+    public init(isPersistentCertificate: Bool, authorityName: String?) {
+        self.isPersistentCertificate = isPersistentCertificate
+        self.authorityName = authorityName
+    }
+}
 
 /// Monitors and requests macOS Accessibility and Screen Recording permissions.
 public final class PermissionsManager: ObservableObject {
@@ -10,6 +22,10 @@ public final class PermissionsManager: ObservableObject {
 
     @Published public private(set) var hasAccessibility: Bool = false
     @Published public private(set) var hasScreenRecording: Bool = false
+    @Published public private(set) var codeSigningStatus: CodeSigningStatus = CodeSigningStatus(
+        isPersistentCertificate: false,
+        authorityName: nil
+    )
 
     public var onAccessibilityGranted: (() -> Void)?
     public var onScreenRecordingGranted: (() -> Void)?
@@ -17,7 +33,40 @@ public final class PermissionsManager: ObservableObject {
     private var pollTimer: Timer?
 
     public init() {
+        codeSigningStatus = Self.detectCodeSigningStatus()
         refresh()
+    }
+
+    public static func detectCodeSigningStatus() -> CodeSigningStatus {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let selfCode = code else {
+            return CodeSigningStatus(isPersistentCertificate: false, authorityName: nil)
+        }
+
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let sCode = staticCode else {
+            return CodeSigningStatus(isPersistentCertificate: false, authorityName: nil)
+        }
+
+        var infoCF: CFDictionary?
+        let status = SecCodeCopySigningInformation(
+            sCode,
+            SecCSFlags(rawValue: kSecCSSigningInformation),
+            &infoCF
+        )
+        guard status == errSecSuccess,
+              let info = infoCF as? [String: Any],
+              let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certs.first else {
+            return CodeSigningStatus(isPersistentCertificate: false, authorityName: nil)
+        }
+
+        var commonName: CFString?
+        SecCertificateCopyCommonName(leaf, &commonName)
+        return CodeSigningStatus(
+            isPersistentCertificate: true,
+            authorityName: commonName as String? ?? "Code Signing Certificate"
+        )
     }
 
     public func refresh() {

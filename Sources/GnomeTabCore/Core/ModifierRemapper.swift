@@ -43,6 +43,27 @@ public struct ConnectedHIDKeyboard: Equatable, Identifiable, Sendable {
     public let locationID: Int?
     public let productName: String
     public let systemModifierPairs: [HIDKeyMappingPair]
+    public let currentUserKeyMapping: [HIDKeyMappingPair]
+
+    public init(
+        registryID: UInt64,
+        builtIn: Bool,
+        vendorID: Int?,
+        productID: Int?,
+        locationID: Int?,
+        productName: String,
+        systemModifierPairs: [HIDKeyMappingPair],
+        currentUserKeyMapping: [HIDKeyMappingPair] = []
+    ) {
+        self.registryID = registryID
+        self.builtIn = builtIn
+        self.vendorID = vendorID
+        self.productID = productID
+        self.locationID = locationID
+        self.productName = productName
+        self.systemModifierPairs = systemModifierPairs
+        self.currentUserKeyMapping = currentUserKeyMapping
+    }
 
     public var hidutilMatchJSON: String {
         var parts: [String] = [
@@ -125,8 +146,9 @@ public final class ModifierRemapper: ObservableObject {
     private var notifyPort: IONotificationPortRef?
     private var serviceAddedIterator: io_iterator_t = 0
     private var serviceRemovedIterator: io_iterator_t = 0
-    private var wakeObserver: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var pendingReapplyTasks: [DispatchWorkItem] = []
+    private var driftCheckTimer: Timer?
 
     public init(preferences: PreferencesStore = .shared) {
         self.preferences = preferences
@@ -162,6 +184,86 @@ public final class ModifierRemapper: ObservableObject {
         return result
     }
 
+    /// Returns the effective macOS System Settings modifier swaps for a keyboard:
+    /// prefers live IORegistry `HIDKeyboardModifierMappingPairs` when populated, and falls back to
+    /// persisted `CFPreferences` (`com.apple.keyboard.modifiermapping.<VendorID>-<ProductID>-0`)
+    /// so freshly hot-plugged or woken keyboards are NEVER double-swapped before macOS finishes restoring pairs.
+    public static func effectiveSystemModifierPairs(
+        livePairs: [HIDKeyMappingPair],
+        persistedPairs: [HIDKeyMappingPair]
+    ) -> [HIDKeyMappingPair] {
+        livePairs.isEmpty ? persistedPairs : livePairs
+    }
+
+    /// Order-independent comparison of two `UserKeyMapping` lists.
+    public static func mappingsMatch(_ lhs: [HIDKeyMappingPair], _ rhs: [HIDKeyMappingPair]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        var lhsMap: [UInt64: UInt64] = [:]
+        for pair in lhs { lhsMap[pair.src] = pair.dst }
+        var rhsMap: [UInt64: UInt64] = [:]
+        for pair in rhs { rhsMap[pair.src] = pair.dst }
+        return lhsMap == rhsMap
+    }
+
+    /// Reads persisted macOS System Settings modifier pairs (`com.apple.keyboard.modifiermapping.<V>-<P>-0`)
+    /// for a specific keyboard from CurrentHost global preferences.
+    public static func readPersistedSystemModifierPairs(
+        vendorID: Int?,
+        productID: Int?,
+        builtIn: Bool
+    ) -> [HIDKeyMappingPair] {
+        CFPreferencesSynchronize(
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesCurrentHost
+        )
+
+        let v = builtIn ? 0 : (vendorID ?? 0)
+        let p = builtIn ? 0 : (productID ?? 0)
+        let exactKey = "com.apple.keyboard.modifiermapping.\(v)-\(p)-0"
+
+        if let rawPairs = CFPreferencesCopyValue(
+            exactKey as CFString,
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesCurrentHost
+        ) as? [[String: Any]] {
+            return parseModifierPairs(rawPairs)
+        }
+
+        // Fallback for non-zero trailing index (e.g., multi-interface keyboards).
+        let prefix = "com.apple.keyboard.modifiermapping.\(v)-\(p)-"
+        if let keys = CFPreferencesCopyKeyList(
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesCurrentHost
+        ) as? [String] {
+            for key in keys where key.hasPrefix(prefix) {
+                if let rawPairs = CFPreferencesCopyValue(
+                    key as CFString,
+                    kCFPreferencesAnyApplication,
+                    kCFPreferencesCurrentUser,
+                    kCFPreferencesCurrentHost
+                ) as? [[String: Any]], !rawPairs.isEmpty {
+                    return parseModifierPairs(rawPairs)
+                }
+            }
+        }
+        return []
+    }
+
+    private static func parseModifierPairs(_ rawPairs: [[String: Any]]) -> [HIDKeyMappingPair] {
+        var pairs: [HIDKeyMappingPair] = []
+        pairs.reserveCapacity(rawPairs.count)
+        for entry in rawPairs {
+            if let srcNum = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
+               let dstNum = entry["HIDKeyboardModifierMappingDst"] as? NSNumber {
+                pairs.append(HIDKeyMappingPair(src: srcNum.uint64Value, dst: dstNum.uint64Value))
+            }
+        }
+        return pairs
+    }
+
     /// Builds the exact JSON payload passed to `hidutil property --set`.
     public static func hidutilJSONPayload(for mappings: [HIDKeyMappingPair]) -> String {
         let items = mappings.map { pair in
@@ -170,7 +272,8 @@ public final class ModifierRemapper: ObservableObject {
         return "{\"UserKeyMapping\":[\(items.joined(separator: ","))]}"
     }
 
-    /// Discovers every connected HID keyboard service and its live `HIDKeyboardModifierMappingPairs` directly from IORegistry.
+    /// Discovers every connected HID keyboard service along with its effective System Settings swaps
+    /// and live `UserKeyMapping` directly from IORegistry + `CFPreferences`.
     public static func discoverConnectedKeyboards() -> [ConnectedHIDKeyboard] {
         var iter: io_iterator_t = 0
         let kr = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDEventService"), &iter)
@@ -195,16 +298,26 @@ public final class ModifierRemapper: ObservableObject {
             let productName = IORegistryEntryCreateCFProperty(svc, "Product" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
                 ?? (builtIn ? "Apple Internal Keyboard" : "External Keyboard")
 
-            var sysPairs: [HIDKeyMappingPair] = []
-            if let props = IORegistryEntryCreateCFProperty(svc, "HIDEventServiceProperties" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
-               let rawPairs = props["HIDKeyboardModifierMappingPairs"] as? [[String: Any]] {
-                for entry in rawPairs {
-                    if let srcNum = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
-                       let dstNum = entry["HIDKeyboardModifierMappingDst"] as? NSNumber {
-                        sysPairs.append(HIDKeyMappingPair(src: srcNum.uint64Value, dst: dstNum.uint64Value))
-                    }
+            var liveSysPairs: [HIDKeyMappingPair] = []
+            var currentUserMap: [HIDKeyMappingPair] = []
+            if let props = IORegistryEntryCreateCFProperty(svc, "HIDEventServiceProperties" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] {
+                if let rawPairs = props["HIDKeyboardModifierMappingPairs"] as? [[String: Any]] {
+                    liveSysPairs = parseModifierPairs(rawPairs)
+                }
+                if let rawUserMap = props["UserKeyMapping"] as? [[String: Any]] {
+                    currentUserMap = parseModifierPairs(rawUserMap)
                 }
             }
+
+            let persistedSysPairs = readPersistedSystemModifierPairs(
+                vendorID: vendorID,
+                productID: productID,
+                builtIn: builtIn
+            )
+            let effectiveSysPairs = effectiveSystemModifierPairs(
+                livePairs: liveSysPairs,
+                persistedPairs: persistedSysPairs
+            )
 
             keyboards.append(ConnectedHIDKeyboard(
                 registryID: regID,
@@ -213,7 +326,8 @@ public final class ModifierRemapper: ObservableObject {
                 productID: productID,
                 locationID: locationID,
                 productName: productName,
-                systemModifierPairs: sysPairs
+                systemModifierPairs: effectiveSysPairs,
+                currentUserKeyMapping: currentUserMap
             ))
         }
 
@@ -226,12 +340,29 @@ public final class ModifierRemapper: ObservableObject {
         refreshDiagnostics()
         applyCurrentPreferences(clearDisabled: false)
 
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.scheduleHotplugReapply()
+        let notificationNames: [NSNotification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        workspaceObservers = notificationNames.map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.scheduleHotplugReapply()
+            }
+        }
+
+        // Lightweight periodic drift check (0 hidutil subprocesses when in sync) that self-heals
+        // if macOS loads or modifies System Settings modifier pairs asynchronously.
+        driftCheckTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { [weak self] _ in
+            guard let self,
+                  self.preferences.externalKeyboardLinuxModifiers || self.preferences.macBookKeyboardLinuxModifiers else {
+                return
+            }
+            self.applyCurrentPreferences(clearDisabled: false, onlyIfDrifted: true)
         }
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -309,10 +440,12 @@ public final class ModifierRemapper: ObservableObject {
 
     public func stopMonitoring() {
         cancelPendingReapplies()
-        if let obs = wakeObserver {
+        driftCheckTimer?.invalidate()
+        driftCheckTimer = nil
+        for obs in workspaceObservers {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
-            wakeObserver = nil
         }
+        workspaceObservers.removeAll()
         if serviceAddedIterator != 0 {
             IOObjectRelease(serviceAddedIterator)
             serviceAddedIterator = 0
@@ -332,9 +465,10 @@ public final class ModifierRemapper: ObservableObject {
         }
     }
 
-    /// Applies per-device compensated mappings (accounting for each keyboard's live macOS System Settings swaps)
+    /// Applies per-device compensated mappings (accounting for each keyboard's live & persisted macOS System Settings swaps)
     /// and clears disabled keyboard groups back to empty `UserKeyMapping`.
-    public func applyCurrentPreferences(clearDisabled: Bool = true) {
+    /// When `onlyIfDrifted` is true, skips calling `hidutil` for devices whose live `UserKeyMapping` already matches.
+    public func applyCurrentPreferences(clearDisabled: Bool = true, onlyIfDrifted: Bool = false) {
         let externalEnabled = preferences.externalKeyboardLinuxModifiers
         let macBookEnabled = preferences.macBookKeyboardLinuxModifiers
         let copyPasteKey = preferences.macBookCopyPasteKey
@@ -344,22 +478,29 @@ public final class ModifierRemapper: ObservableObject {
             let devices = Self.discoverConnectedKeyboards()
             let macBookDesired = Self.macBookKeyboardMappings(copyPasteKey: copyPasteKey)
             var errors: [String] = []
+            var appliedAny = false
 
             if devices.isEmpty {
-                if externalEnabled {
-                    if let err = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: Self.externalKeyboardMappings) {
-                        errors.append("External: \(err)")
+                if !onlyIfDrifted {
+                    if externalEnabled {
+                        if let err = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: Self.externalKeyboardMappings) {
+                            errors.append("External: \(err)")
+                        }
+                        appliedAny = true
+                    } else if clearDisabled {
+                        _ = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: [])
+                        appliedAny = true
                     }
-                } else if clearDisabled {
-                    _ = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: [])
-                }
 
-                if macBookEnabled {
-                    if let err = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: macBookDesired) {
-                        errors.append("MacBook: \(err)")
+                    if macBookEnabled {
+                        if let err = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: macBookDesired) {
+                            errors.append("MacBook: \(err)")
+                        }
+                        appliedAny = true
+                    } else if clearDisabled {
+                        _ = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: [])
+                        appliedAny = true
                     }
-                } else if clearDisabled {
-                    _ = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: [])
                 }
             } else {
                 for device in devices {
@@ -369,11 +510,17 @@ public final class ModifierRemapper: ObservableObject {
                                 desired: macBookDesired,
                                 systemPairs: device.systemModifierPairs
                             )
-                            if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
-                                errors.append("\(device.productName): \(err)")
+                            if !onlyIfDrifted || !Self.mappingsMatch(device.currentUserKeyMapping, composed) {
+                                if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
+                                    errors.append("\(device.productName): \(err)")
+                                }
+                                appliedAny = true
                             }
                         } else if clearDisabled {
-                            _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                            if !onlyIfDrifted || !device.currentUserKeyMapping.isEmpty {
+                                _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                                appliedAny = true
+                            }
                         }
                     } else {
                         if externalEnabled {
@@ -381,14 +528,24 @@ public final class ModifierRemapper: ObservableObject {
                                 desired: Self.externalKeyboardMappings,
                                 systemPairs: device.systemModifierPairs
                             )
-                            if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
-                                errors.append("\(device.productName): \(err)")
+                            if !onlyIfDrifted || !Self.mappingsMatch(device.currentUserKeyMapping, composed) {
+                                if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
+                                    errors.append("\(device.productName): \(err)")
+                                }
+                                appliedAny = true
                             }
                         } else if clearDisabled {
-                            _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                            if !onlyIfDrifted || !device.currentUserKeyMapping.isEmpty {
+                                _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                                appliedAny = true
+                            }
                         }
                     }
                 }
+            }
+
+            if onlyIfDrifted && !appliedAny && errors.isEmpty {
+                return
             }
 
             DispatchQueue.main.async {
@@ -484,15 +641,16 @@ public final class ModifierRemapper: ObservableObject {
         lastStatusMessage = "Cleared saved macOS modifier overrides (active swaps are automatically compensated)."
     }
 
-    /// Staged re-apply (0.4s for USB + 1.8s for slower Bluetooth / dock / KVM keyboards) whenever any keyboard connects or system wakes.
+    /// Staged re-apply (0.4s for USB, 1.8s for Bluetooth, 4.5s for slow USB-C docks / wake)
+    /// whenever any keyboard connects, unlocks, or system wakes.
     private func scheduleHotplugReapply() {
         refreshDiagnostics()
         guard preferences.externalKeyboardLinuxModifiers || preferences.macBookKeyboardLinuxModifiers else { return }
         cancelPendingReapplies()
 
-        for delay in [0.4, 1.8] {
+        for delay in [0.4, 1.8, 4.5] {
             let item = DispatchWorkItem { [weak self] in
-                self?.applyCurrentPreferences(clearDisabled: false)
+                self?.applyCurrentPreferences(clearDisabled: false, onlyIfDrifted: false)
             }
             pendingReapplyTasks.append(item)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
