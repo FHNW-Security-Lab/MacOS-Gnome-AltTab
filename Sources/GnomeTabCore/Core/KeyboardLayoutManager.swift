@@ -56,9 +56,9 @@ public struct KeyboardLayoutStatus: Equatable, Sendable {
 /// inside macOS's `com.apple.HIToolbox` input source arrays without losing non-keyboard input methods.
 public enum HIToolboxLayoutUpdater {
     public static let domain = "com.apple.HIToolbox" as CFString
-    public static let layoutNumericID: Int = -19905
-    public static let layoutName: String = "AltGr WEur v1.5"
-    public static let layoutSourceID: String = "org.unknown.keylayout.AltGrWEurv15"
+    public static let layoutNumericID: Int = -19906
+    public static let layoutName: String = "AltGr WEur v1.6"
+    public static let layoutSourceID: String = "org.unknown.keylayout.AltGrWEurv16"
 
     public static var altGrEntry: [String: Any] {
         [
@@ -70,7 +70,7 @@ public enum HIToolboxLayoutUpdater {
 
     public static func isAltGrEntry(_ entry: [String: Any]) -> Bool {
         if let name = entry["KeyboardLayout Name"] as? String,
-           name.localizedCaseInsensitiveContains("altgr weur") {
+           name.caseInsensitiveCompare(layoutName) == .orderedSame {
             return true
         }
         if let id = entry["KeyboardLayout ID"] as? Int, id == layoutNumericID {
@@ -128,8 +128,8 @@ public enum HIToolboxLayoutUpdater {
 public final class KeyboardLayoutManager: ObservableObject {
     public static let shared = KeyboardLayoutManager()
 
-    public static let layoutFileName = "altgr-weur.keylayout"
-    public static let iconFileName = "altgr-weur.icns"
+    public static let layoutFileName = "altgr-weur-v1.6.keylayout"
+    public static let iconFileName = "altgr-weur-v1.6.icns"
     public static let layoutLocalizedName = HIToolboxLayoutUpdater.layoutName
     public static let layoutInputSourceID = HIToolboxLayoutUpdater.layoutSourceID
 
@@ -184,13 +184,12 @@ public final class KeyboardLayoutManager: ObservableObject {
         return nil
     }
 
-    /// Pure matching helper checking whether a TIS input source corresponds to AltGr WEur v1.5.
+    /// Pure matching helper checking whether a TIS input source corresponds to GnomeTab's AltGr WEur v1.6 layout.
     public static func matchesAltGrWEur(id: String, localizedName: String) -> Bool {
         if id == layoutInputSourceID { return true }
         if localizedName.caseInsensitiveCompare(layoutLocalizedName) == .orderedSame { return true }
         let lowerID = id.lowercased()
-        let lowerName = localizedName.lowercased()
-        return lowerID.contains("altgrweur") || lowerID.contains("altgr-weur") || lowerName.contains("altgr weur")
+        return lowerID.contains("altgrweurv16") || lowerID.contains("altgr-weur-v1.6")
     }
 
     /// Refreshes installation, macOS default, enabled, and selected status from disk + HIToolbox + Carbon TIS.
@@ -298,17 +297,17 @@ public final class KeyboardLayoutManager: ObservableObject {
 
         if activated {
             lastFeedbackMessage = disableOtherLayouts
-                ? "AltGr WEur v1.5 is now active as your sole macOS default layout."
-                : "AltGr WEur v1.5 is now active and set as macOS default layout."
+                ? "AltGr WEur v1.6 is now active as your sole macOS default layout."
+                : "AltGr WEur v1.6 is now active and set as macOS default layout."
             return true
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
             if self.activateRegisteredLayout() {
-                self.lastFeedbackMessage = "AltGr WEur v1.5 is now active and set as macOS default layout."
+                self.lastFeedbackMessage = "AltGr WEur v1.6 is now active and set as macOS default layout."
             } else {
-                self.lastFeedbackMessage = "Installed and set as default in ~/Library/Keyboard Layouts. If macOS hasn't switched yet, log out and back in or select it in Keyboard Settings."
+                self.lastFeedbackMessage = "Installed and set as default in ~/Library/Keyboard Layouts. If macOS hasn't switched yet, log out and back in or select AltGr WEur v1.6 in Keyboard Settings."
             }
             self.refresh()
         }
@@ -380,7 +379,7 @@ public final class KeyboardLayoutManager: ObservableObject {
             if fileManager.fileExists(atPath: userIcon.path) {
                 try? fileManager.removeItem(at: userIcon)
             }
-            lastFeedbackMessage = "Removed AltGr WEur v1.5 from ~/Library/Keyboard Layouts."
+            lastFeedbackMessage = "Removed AltGr WEur v1.6 from ~/Library/Keyboard Layouts."
             refresh()
             return true
         } catch {

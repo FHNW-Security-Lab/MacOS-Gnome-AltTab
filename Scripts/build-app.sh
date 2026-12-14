@@ -152,11 +152,11 @@ SWIFT
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET_DIR")"
 
-# Bundle AltGr WEur v1.5 keyboard layout and generated EU flag icon
-echo "==> Bundling AltGr WEur v1.5 keyboard layout..."
+# Bundle AltGr WEur v1.6 keyboard layout (with Alt+S -> ß) and generated EU flag icon
+echo "==> Bundling AltGr WEur v1.6 keyboard layout..."
 KB_DIR="$RESOURCES_DIR/KeyboardLayouts"
 mkdir -p "$KB_DIR"
-cp "$ROOT_DIR/Resources/KeyboardLayouts/altgr-weur.keylayout" "$KB_DIR/altgr-weur.keylayout"
+cp "$ROOT_DIR/Resources/KeyboardLayouts/altgr-weur.keylayout" "$KB_DIR/altgr-weur-v1.6.keylayout"
 
 EU_ICONSET_DIR="$(mktemp -d)/altgr-weur.iconset"
 mkdir -p "$EU_ICONSET_DIR"
@@ -255,7 +255,7 @@ for (name, px) in specs {
 }
 SWIFT
 
-iconutil -c icns "$EU_ICONSET_DIR" -o "$KB_DIR/altgr-weur.icns"
+iconutil -c icns "$EU_ICONSET_DIR" -o "$KB_DIR/altgr-weur-v1.6.icns"
 rm -rf "$(dirname "$EU_ICONSET_DIR")"
 
 # Ad-hoc code sign with a stable designated identifier so macOS TCC permissions persist cleanly.

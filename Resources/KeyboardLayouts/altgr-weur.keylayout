@@ -1,7 +1,8 @@
 <?xml version="1.1" encoding="UTF-8"?>
 <!DOCTYPE keyboard SYSTEM "file://localhost/System/Library/DTDs/KeyboardLayout.dtd">
 <!--Last edited by Ukelele version 359 on 2022-09-25 at 20:12 (WEST)-->
-<keyboard group="126" id="-19905" name="AltGr WEur v1.5" maxout="1">
+<!--Modified for GnomeTab (AltGr WEur v1.6): mapped Option+S to ß and Shift+Option+S to ẞ while keeping Option+8 as ß-->
+<keyboard group="126" id="-19906" name="AltGr WEur v1.6" maxout="1">
     <layouts>
         <layout first="0" last="0" mapSet="ISO" modifiers="f4"/>
         <layout first="1" last="6" mapSet="ANSI" modifiers="f4"/>
@@ -399,7 +400,7 @@
         </keyMap>
         <keyMap index="3">
             <key code="0" action="ä"/>
-            <key code="1" output="à"/>
+            <key code="1" output="ß"/>
             <key code="2" output="é"/>
             <key code="3" output="ê"/>
             <key code="4" output="û"/>
@@ -514,7 +515,7 @@
         </keyMap>
         <keyMap index="4">
             <key code="0" action="Ä"/>
-            <key code="1" output="À"/>
+            <key code="1" output="ẞ"/>
             <key code="2" output="É"/>
             <key code="3" output="Ê"/>
             <key code="4" output="Û"/>

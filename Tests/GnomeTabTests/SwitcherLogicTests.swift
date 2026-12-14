@@ -623,8 +623,9 @@ struct SwitcherLogicTests {
     @Test("KeyboardLayoutManager matches AltGr WEur and distinguishes Right Option (AltGr) from Left Option")
     func altGrWEurMatchingAndRightOptionDetection() throws {
         // Input source matching
-        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "org.unknown.keylayout.AltGrWEurv15", localizedName: "AltGr WEur v1.5"))
-        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "custom.id", localizedName: "AltGr WEur v1.5"))
+        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "org.unknown.keylayout.AltGrWEurv16", localizedName: "AltGr WEur v1.6"))
+        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "custom.id", localizedName: "AltGr WEur v1.6"))
+        #expect(!KeyboardLayoutManager.matchesAltGrWEur(id: "org.unknown.keylayout.AltGrWEurv15", localizedName: "AltGr WEur v1.5"))
         #expect(!KeyboardLayoutManager.matchesAltGrWEur(id: "com.apple.keylayout.US", localizedName: "U.S."))
 
         // Right Option (AltGr) device bit detection
@@ -639,10 +640,10 @@ struct SwitcherLogicTests {
         let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("gnometab-kb-test-\(UUID().uuidString)")
         let fakeSystemDir = tempRoot.appendingPathComponent("system", isDirectory: true)
         let fakeUserDir = tempRoot.appendingPathComponent("user", isDirectory: true)
-        let fakeSourceLayout = tempRoot.appendingPathComponent("altgr-weur.keylayout")
-        let fakeSourceIcon = tempRoot.appendingPathComponent("altgr-weur.icns")
+        let fakeSourceLayout = tempRoot.appendingPathComponent("altgr-weur-v1.6.keylayout")
+        let fakeSourceIcon = tempRoot.appendingPathComponent("altgr-weur-v1.6.icns")
         try FileManager.default.createDirectory(at: fakeSystemDir, withIntermediateDirectories: true)
-        try Data("<keyboard name=\"AltGr WEur v1.5\"/>".utf8).write(to: fakeSourceLayout)
+        try Data("<keyboard name=\"AltGr WEur v1.6\"/>".utf8).write(to: fakeSourceLayout)
         try Data([0x69, 0x63, 0x6E, 0x73]).write(to: fakeSourceIcon)
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
@@ -654,12 +655,12 @@ struct SwitcherLogicTests {
             sourceIconURL: fakeSourceIcon,
             registerWithSystem: false
         )
-        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.keylayout").path))
-        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.icns").path))
+        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur-v1.6.keylayout").path))
+        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur-v1.6.icns").path))
         #expect(manager.status.isInstalledInUser)
 
         #expect(manager.uninstallUserLayout())
-        #expect(!FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.keylayout").path))
+        #expect(!FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur-v1.6.keylayout").path))
         #expect(!manager.status.isInstalledInUser)
     }
 
@@ -677,7 +678,7 @@ struct SwitcherLogicTests {
         let promoted = HIToolboxLayoutUpdater.updatedEnabledSources(from: existingEnabled, disableOtherLayouts: false)
         #expect(HIToolboxLayoutUpdater.isDefaultLayout(in: promoted))
         #expect(promoted.count == 4)
-        #expect((promoted[0]["KeyboardLayout ID"] as? Int) == -19905)
+        #expect((promoted[0]["KeyboardLayout ID"] as? Int) == -19906)
         #expect((promoted[1]["KeyboardLayout ID"] as? Int) == 15000)
 
         // Sole layout mode drops other keyboard layouts while keeping non-keyboard input methods
@@ -695,5 +696,30 @@ struct SwitcherLogicTests {
         #expect(updatedSelected.count == 2)
         #expect(updatedSelected.contains { HIToolboxLayoutUpdater.isAltGrEntry($0) })
         #expect(updatedSelected.contains { ($0["Bundle ID"] as? String) == "com.apple.PressAndHold" })
+    }
+
+    @Test("Bundled AltGr WEur v1.6 keylayout maps Option+S to ß, Shift+Option+S to ẞ, and keeps Option+8 as ß")
+    func bundledKeylayoutMapsOptionSToSharpS() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let layoutURL = repoRoot.appendingPathComponent("Resources/KeyboardLayouts/altgr-weur.keylayout")
+        let xml = try String(contentsOf: layoutURL, encoding: .utf8)
+
+        #expect(xml.contains(#"id="-19906" name="AltGr WEur v1.6""#))
+
+        // Verify keyMap index="3" (Option) has S (code 1) -> ß and 8 (code 28) -> ß
+        let opt3Start = try #require(xml.range(of: #"<keyMap index="3">"#))
+        let opt3End = try #require(xml[opt3Start.lowerBound...].range(of: "</keyMap>"))
+        let opt3 = String(xml[opt3Start.lowerBound..<opt3End.upperBound])
+        #expect(opt3.contains(#"<key code="1" output="ß"/>"#))
+        #expect(opt3.contains(#"<key code="28" output="ß"/>"#))
+
+        // Verify keyMap index="4" (Shift+Option) has S (code 1) -> ẞ
+        let opt4Start = try #require(xml.range(of: #"<keyMap index="4">"#))
+        let opt4End = try #require(xml[opt4Start.lowerBound...].range(of: "</keyMap>"))
+        let opt4 = String(xml[opt4Start.lowerBound..<opt4End.upperBound])
+        #expect(opt4.contains(#"<key code="1" output="ẞ"/>"#))
     }
 }

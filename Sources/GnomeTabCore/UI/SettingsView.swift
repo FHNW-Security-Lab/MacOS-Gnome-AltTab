@@ -214,14 +214,14 @@ public struct SettingsView: View {
         let status = keyboardLayout.status
 
         return Form {
-            Section("AltGr WEur v1.5 Keyboard Layout") {
+            Section("AltGr WEur v1.6 Keyboard Layout") {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: status.isActiveAndDefault ? "checkmark.circle.fill" : (status.isSelected ? "exclamationmark.circle.fill" : (status.isInstalled ? "keyboard.fill" : "keyboard.badge.ellipsis")))
                         .font(.title2)
                         .foregroundColor(status.isActiveAndDefault ? .green : (status.isSelected ? .orange : (status.isInstalled ? .blue : .secondary)))
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("AltGr WEur v1.5")
+                        Text("AltGr WEur v1.6")
                             .font(.headline)
                         Text(
                             status.isActiveAndDefault
@@ -260,7 +260,7 @@ public struct SettingsView: View {
                     Button("Make Sole Default Layout") {
                         keyboardLayout.installAndActivate(disableOtherLayouts: true)
                     }
-                    .help("Sets AltGr WEur v1.5 as default and disables other macOS keyboard layouts so apps never switch away.")
+                    .help("Sets AltGr WEur v1.6 as default and disables other macOS keyboard layouts so apps never switch away.")
 
                     Button("Keyboard Settings") {
                         keyboardLayout.openKeyboardSettings()
@@ -278,8 +278,8 @@ public struct SettingsView: View {
             }
 
             Section("Behavior") {
-                Toggle("Activate & set AltGr WEur v1.5 as default at launch", isOn: $preferences.autoActivateAltGrWEur)
-                Toggle("Keep AltGr WEur v1.5 active across all app switches", isOn: $preferences.enforceAltGrWEurAcrossApps)
+                Toggle("Activate & set AltGr WEur v1.6 as default at launch", isOn: $preferences.autoActivateAltGrWEur)
+                Toggle("Keep AltGr WEur v1.6 active across all app switches", isOn: $preferences.enforceAltGrWEurAcrossApps)
                 Toggle("Reserve Right Option (AltGr) for typing symbols (¡ ² ³ |)", isOn: $preferences.reserveRightOptionForAltGr)
                 Text("Keeping it active across app switches prevents macOS's per-app input memory from reverting individual apps back to U.S. or other layouts.")
                     .font(.caption)
@@ -288,8 +288,8 @@ public struct SettingsView: View {
 
             Section("Quick Reference (AltGr / Option Layer)") {
                 shortcutRow("Umlauts (ä / ö / ü / ë / ï)", "⌥ + A / O / U / E / I")
-                shortcutRow("German Eszett (ß) & Euro (€)", "⌥ + 8   •   ⌥ + 5")
-                shortcutRow("Accents (é / è / à / ç / ñ)", "⌥ + D / R / S / C / N")
+                shortcutRow("German Eszett (ß / ẞ) & Euro (€)", "⌥ + S (or 8)   •   ⌥ + 5")
+                shortcutRow("Accents (é / è / ç / ñ)", "⌥ + D / R / C / N")
                 shortcutRow("Guillemets (« / ») & Powers (² / ³)", "⌥ + [ / ]   •   ⌥ + 2 / 3")
             }
         }

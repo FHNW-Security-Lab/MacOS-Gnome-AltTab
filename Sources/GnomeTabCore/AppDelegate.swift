@@ -205,7 +205,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.scrollReverserToggleMenuItem = scrollToggle
         menu.addItem(scrollToggle)
 
-        let altGrItem = NSMenuItem(title: "Keyboard: AltGr WEur v1.5", action: #selector(activateAltGrWEurFromMenu), keyEquivalent: "")
+        let altGrItem = NSMenuItem(title: "Keyboard: AltGr WEur v1.6", action: #selector(activateAltGrWEurFromMenu), keyEquivalent: "")
         altGrItem.target = self
         self.altGrLayoutMenuItem = altGrItem
         menu.addItem(altGrItem)
@@ -251,10 +251,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         scrollReverserToggleMenuItem?.state = preferences.scrollReverserEnabled ? .on : .off
         altGrLayoutMenuItem?.state = keyboardLayout.status.isActiveAndDefault ? .on : .off
         altGrLayoutMenuItem?.title = keyboardLayout.status.isActiveAndDefault
-            ? "Keyboard: AltGr WEur v1.5 (Default)"
+            ? "Keyboard: AltGr WEur v1.6 (Default)"
             : (keyboardLayout.status.isInstalled
-                ? "Set AltGr WEur v1.5 as Default"
-                : "Install & Set AltGr WEur v1.5 Default")
+                ? "Set AltGr WEur v1.6 as Default"
+                : "Install & Set AltGr WEur v1.6 Default")
     }
 
     @objc private func toggleWindowTiling() {
