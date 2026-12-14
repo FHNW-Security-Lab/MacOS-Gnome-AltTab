@@ -509,7 +509,7 @@ struct SwitcherLogicTests {
     func defaultAppearancePreferences() {
         let prefs = makePreferences()
         #expect(prefs.triggerModifier == .option)
-        #expect(prefs.alsoInterceptCommandTab == false)
+        #expect(prefs.alsoInterceptCommandTab == true)
         #expect(prefs.initialAppSelection == .firstApp)
         #expect(prefs.previewTrayBehavior == .manual)
         #expect(prefs.showTrayForSingleWindow == true)
@@ -535,6 +535,7 @@ struct SwitcherLogicTests {
         #expect(prefs.reserveRightOptionForAltGr == false)
         #expect(prefs.externalKeyboardLinuxModifiers == false)
         #expect(prefs.macBookKeyboardLinuxModifiers == false)
+        #expect(prefs.macBookCopyPasteKey == .control)
     }
 
     @MainActor

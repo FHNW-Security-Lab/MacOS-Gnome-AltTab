@@ -164,7 +164,7 @@ public final class PreferencesStore: ObservableObject {
 
         self.triggerModifier = defaults.string(forKey: Keys.triggerModifier)
             .flatMap(TriggerModifier.init(rawValue:)) ?? .option
-        self.alsoInterceptCommandTab = defaults.object(forKey: Keys.alsoInterceptCommandTab) as? Bool ?? false
+        self.alsoInterceptCommandTab = defaults.object(forKey: Keys.alsoInterceptCommandTab) as? Bool ?? true
         self.initialAppSelection = defaults.string(forKey: Keys.initialAppSelection)
             .flatMap(InitialAppSelection.init(rawValue:)) ?? .firstApp
         self.previewTrayBehavior = defaults.string(forKey: Keys.previewTrayBehavior)
@@ -198,7 +198,7 @@ public final class PreferencesStore: ObservableObject {
         self.externalKeyboardLinuxModifiers = defaults.object(forKey: Keys.externalKeyboardLinuxModifiers) as? Bool ?? false
         self.macBookKeyboardLinuxModifiers = defaults.object(forKey: Keys.macBookKeyboardLinuxModifiers) as? Bool ?? false
         self.macBookCopyPasteKey = defaults.string(forKey: Keys.macBookCopyPasteKey)
-            .flatMap(MacBookCopyPasteKey.init(rawValue:)) ?? .fn
+            .flatMap(MacBookCopyPasteKey.init(rawValue:)) ?? .control
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
@@ -229,7 +229,7 @@ public final class PreferencesStore: ObservableObject {
 
     public func resetDefaults() {
         triggerModifier = .option
-        alsoInterceptCommandTab = false
+        alsoInterceptCommandTab = true
         initialAppSelection = .firstApp
         previewTrayBehavior = .manual
         showTrayForSingleWindow = true
@@ -256,7 +256,7 @@ public final class PreferencesStore: ObservableObject {
         reserveRightOptionForAltGr = false
         externalKeyboardLinuxModifiers = false
         macBookKeyboardLinuxModifiers = false
-        macBookCopyPasteKey = .fn
+        macBookCopyPasteKey = .control
         setLaunchAtLogin(true)
     }
 }
