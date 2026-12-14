@@ -21,9 +21,10 @@
 - **Scroll Reverser (Mouse ≠ Touchpad)**:
   - Enabled by default (`Settings → Scrolling` or menu bar) to reverse **Mouse** scroll wheel independently of your **Trackpad (Touchpad)** — keeping Natural scrolling on the trackpad and Traditional scrolling on external mice, with per-axis vertical/horizontal toggles.
 - **Per-Keyboard Linux Modifier Remapping (`Settings → Key Remap`)**:
-  - Separate opt-in toggles (OFF by default, independent of keyboard layout) powered by macOS's native per-device HID `UserKeyMapping` (`hidutil`) with automatic USB/Bluetooth hot-plug and wake re-application:
+  - Separate opt-in toggles (OFF by default, independent of keyboard layout) powered by macOS's native per-device HID `UserKeyMapping` (`hidutil`) with automatic USB/Bluetooth hot-plug, wake, unlock, and background drift self-healing:
     - **External Keyboards (All Current & Future USB & Bluetooth)**: `Left Ctrl → ⌘ Command` (Copy/Paste/Cut `Ctrl+C/V/X/A/Z`), `Super (Win) → ⌃ Control` (Terminal `^C`), `Left Alt → ⌥ Option/Alt` (Alt+Tab & Tiling). Watches IORegistry `IOHIDEventService` arrival + `IOHIDManager` hot-plug events so every newly connected USB or Bluetooth keyboard is remapped automatically.
     - **Built-in MacBook Keyboard**: Choose either **`Fn` (corner)** or **`Control (⌃)`** as your Copy/Paste (`⌘`) key, with `Option → ⌃ Control` and `Command (beside Space) → ⌥ Alt`.
+    - **macOS System Settings Auto-Compensation**: Reads both live IORegistry `HIDKeyboardModifierMappingPairs` and persisted `CFPreferences` (`com.apple.keyboard.modifiermapping.<VendorID>-<ProductID>-0`) per keyboard, computing `UserKeyMapping = desired ∘ system⁻¹` so existing macOS Modifier Key swaps never double-swap or invert keys during hot-plug or wake.
 - **Bundled AltGr WEur v1.6 Keyboard Layout (`Settings → Layout`)**:
   - Separate opt-in layout (OFF by default) bundling **AltGr WEur v1.6** (with **`⌥+S → ß`** and **`⇧⌥+S → ẞ`** in addition to `⌥+8 → ß`) + EU flag icon inside `GnomeTab.app`.
   - One-click **Install & Set Default** / **Make Sole Default Layout** installs to `~/Library/Keyboard Layouts` (no admin password needed), promotes it to macOS's `#1` default layout in `com.apple.HIToolbox`, and activates immediately.
@@ -66,14 +67,38 @@ On first launch, GnomeTab opens **Settings → Permissions**:
 2. **Screen Recording** *(recommended)*: Used solely via Apple's `ScreenCaptureKit` to render live window thumbnails in the bottom preview tray. Without it, GnomeTab still works with clean placeholder window cards.
 
 ### Preserving Permissions Across Updates
-macOS TCC resets Accessibility and Screen Recording permissions whenever an **ad-hoc signed** (`codesign --sign -`) app binary changes hash. To keep permissions automatically across updates when building locally:
+
+#### Why permissions reset on prebuilt GitHub Releases
+Prebuilt GitHub Releases are **ad-hoc signed** (`codesign --sign -`) because they are not signed with a paid Apple Developer ID certificate. For ad-hoc apps, macOS TCC binds Accessibility and Screen Recording permissions to the exact **SHA-256 binary hash (CDHash)**. Whenever a new release changes even a single byte, macOS treats it as a different app and revokes both permissions.
+
+You can check whether your currently running `GnomeTab.app` will survive updates right inside **Settings → Permissions → Update Persistence (Code Signing)**:
+- **Ad-Hoc Signed (Permissions Reset on Update)** — permissions must be re-granted after each update.
+- **Signed with `<Certificate Name>`** — macOS matches `identifier "com.gnometab.app"` + the certificate fingerprint instead of the binary hash, so permissions persist automatically across updates.
+
+#### Keeping permissions automatically on your Mac (one-time free setup)
+Create and trust a personal `"GnomeTab Code Signing"` certificate in your login Keychain once:
 
 ```bash
-# Run once to create a personal "GnomeTab Code Signing" certificate in your login Keychain
+# 1. Run once — creates & trusts "GnomeTab Code Signing" in your login Keychain
+#    (uses macOS /usr/bin/openssl LibreSSL for full Keychain compatibility; macOS prompts once for your password)
 ./Scripts/setup-signing-cert.sh
 
-# All subsequent builds automatically sign with that stable certificate & designated requirement
+# 2. Build, sign with your persistent certificate, and install into /Applications/GnomeTab.app
 ./Scripts/build-app.sh release --install
+
+# 3. Relaunch GnomeTab
+pkill -x GnomeTab 2>/dev/null || true
+open /Applications/GnomeTab.app
 ```
 
-*(For public releases shared across different Macs, set `GNOMETAB_CODESIGN_IDENTITY="Developer ID Application: ..."` when running `./Scripts/build-app.sh`.)*
+**What to expect after running this once:**
+1. The **first** time you switch from an ad-hoc build to your newly signed build, re-grant Accessibility & Screen Recording once (if they appear enabled but inactive in System Settings, toggle them off and back on, or remove `GnomeTab` with `−` and add it again).
+2. Confirm in **Settings → Permissions** that **Update Persistence (Code Signing)** shows green: **`Signed with GnomeTab Code Signing`**.
+3. Every future `./Scripts/build-app.sh release --install` automatically detects `"GnomeTab Code Signing"` in your login Keychain and signs with a stable designated requirement — your Accessibility and Screen Recording permissions will survive all subsequent updates without touching System Settings.
+
+#### Public multi-Mac releases
+For releases distributed across different Macs without requiring each user to trust a local certificate, sign with an official Apple Developer ID certificate:
+
+```bash
+GNOMETAB_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./Scripts/build-app.sh release
+```
