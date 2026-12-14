@@ -7,6 +7,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = PreferencesStore.shared
     private let permissions = PermissionsManager.shared
     private let keyboardLayout = KeyboardLayoutManager.shared
+    private lazy var modifierRemapper = ModifierRemapper(preferences: preferences)
     private lazy var controller = SwitcherController(preferences: preferences, permissions: permissions)
 
     private var hotkeyManager: HotkeyManager?
@@ -32,6 +33,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHotkeyManager()
 
         controller.startTracking()
+        modifierRemapper.startMonitoring()
 
         permissions.onAccessibilityGranted = { [weak self] in
             guard let self else { return }
@@ -72,6 +74,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        preferences.$externalKeyboardLinuxModifiers
+            .combineLatest(preferences.$macBookKeyboardLinuxModifiers)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, _ in
+                self?.modifierRemapper.applyCurrentPreferences(clearDisabled: true)
+            }
+            .store(in: &cancellables)
+
         keyboardLayout.$status
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -108,6 +119,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotkeyManager?.stop()
         scrollReverser.stop()
+        modifierRemapper.stopMonitoring()
         controller.stopTracking()
         permissions.stopMonitoring()
     }
@@ -306,13 +318,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: preferences,
             permissions: permissions,
             keyboardLayout: keyboardLayout,
+            modifierRemapper: modifierRemapper,
             onShowPreview: { [weak self] in
                 self?.controller.openInteractivePreview()
             }
         )
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 590, height: 470),
+            contentRect: NSRect(x: 0, y: 0, width: 630, height: 490),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

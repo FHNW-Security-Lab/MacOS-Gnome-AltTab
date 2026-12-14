@@ -19,10 +19,14 @@
   - `⌥ Alt + 1` / `⌥ Alt + 2` / `⌥ Alt + 3`: Snap active window to the left, middle, or right third of the screen.
   - All modifiers (including `⌘ Super / Command`, `⌃⌥`, `⌃⌘`) and optional window gaps are configurable under **Settings → Tiling**.
 - **Scroll Reverser (Mouse ≠ Touchpad)**:
-  - Opt-in under **Settings → Scrolling** (or the menu bar) to reverse **Mouse** and **Trackpad (Touchpad)** independently — e.g. keep **Natural** scrolling on your MacBook trackpad while using **Traditional** scroll wheel direction on an external mouse, with per-axis vertical/horizontal toggles.
-- **Bundled AltGr WEur v1.6 Keyboard Layout**:
-  - Includes the Western European **AltGr WEur v1.6** `.keylayout` (with **`⌥+S → ß`** and **`⇧⌥+S → ẞ`** in addition to `⌥+8 → ß`) + EU flag icon inside `GnomeTab.app`.
-  - One-click **Install & Set Default** / **Make Sole Default Layout** under **Settings → Keyboard** (or the menu bar) installs to `~/Library/Keyboard Layouts` (no admin password needed), promotes it to macOS's `#1` default layout in `com.apple.HIToolbox`, and activates immediately.
+  - Enabled by default (`Settings → Scrolling` or menu bar) to reverse **Mouse** scroll wheel independently of your **Trackpad (Touchpad)** — keeping Natural scrolling on the trackpad and Traditional scrolling on external mice, with per-axis vertical/horizontal toggles.
+- **Per-Keyboard Linux Modifier Remapping (`Settings → Key Remap`)**:
+  - Separate opt-in toggles (OFF by default, independent of keyboard layout) powered by macOS's native per-device HID `UserKeyMapping` (`hidutil`) with automatic USB/Bluetooth hot-plug and wake re-application:
+    - **External Keyboards (All USB & Bluetooth)**: `Left Ctrl → ⌘ Command` (Copy/Paste/Cut `Ctrl+C/V/X/A/Z`), `Super (Win) → ⌃ Control` (Terminal `^C`), `Left Alt → ⌥ Option/Alt` (Alt+Tab & Tiling).
+    - **Built-in MacBook Keyboard**: `Fn (corner) → ⌘ Command`, `Control → 🌐 Fn`, `Option → ⌃ Control`, `Command (beside Space) → ⌥ Alt`.
+- **Bundled AltGr WEur v1.6 Keyboard Layout (`Settings → Layout`)**:
+  - Separate opt-in layout (OFF by default) bundling **AltGr WEur v1.6** (with **`⌥+S → ß`** and **`⇧⌥+S → ẞ`** in addition to `⌥+8 → ß`) + EU flag icon inside `GnomeTab.app`.
+  - One-click **Install & Set Default** / **Make Sole Default Layout** installs to `~/Library/Keyboard Layouts` (no admin password needed), promotes it to macOS's `#1` default layout in `com.apple.HIToolbox`, and activates immediately.
   - Optional **Keep AltGr WEur v1.6 active across all app switches** and **Reserve Right Option (AltGr) for typing symbols (`¡ ² ³ |`)** toggles.
 - **Instant & Lightweight**: Caches thumbnails on window focus changes (so minimized and other-Space windows keep crisp previews) and refreshes live screenshots asynchronously without blocking the overlay.
 
@@ -30,7 +34,7 @@
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.3.2-macos-arm64.dmg` (or `GnomeTab-v1.3.2-macos-arm64.zip`).
+1. Download `GnomeTab-v1.4.0-macos-arm64.dmg` (or `GnomeTab-v1.4.0-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash
@@ -54,9 +58,22 @@ swift test
 open build/GnomeTab.app
 ```
 
-## Permissions
+## Permissions & Keeping Permissions Across Updates
 
 On first launch, GnomeTab opens **Settings → Permissions**:
 
-1. **Accessibility** *(required)*: Lets GnomeTab intercept `⌥+Tab` / `⌘+Tab`, list each app's windows (including minimized windows), and raise specific windows.
+1. **Accessibility** *(required)*: Lets GnomeTab intercept `⌥+Tab` / `⌘+Tab`, tile windows, reverse mouse scrolling, and raise individual windows.
 2. **Screen Recording** *(recommended)*: Used solely via Apple's `ScreenCaptureKit` to render live window thumbnails in the bottom preview tray. Without it, GnomeTab still works with clean placeholder window cards.
+
+### Preserving Permissions Across Updates
+macOS TCC resets Accessibility and Screen Recording permissions whenever an **ad-hoc signed** (`codesign --sign -`) app binary changes hash. To keep permissions automatically across updates when building locally:
+
+```bash
+# Run once to create a personal "GnomeTab Code Signing" certificate in your login Keychain
+./Scripts/setup-signing-cert.sh
+
+# All subsequent builds automatically sign with that stable certificate & designated requirement
+./Scripts/build-app.sh release --install
+```
+
+*(For public releases shared across different Macs, set `GNOMETAB_CODESIGN_IDENTITY="Developer ID Application: ..."` when running `./Scripts/build-app.sh`.)*

@@ -258,9 +258,38 @@ SWIFT
 iconutil -c icns "$EU_ICONSET_DIR" -o "$KB_DIR/altgr-weur-v1.6.icns"
 rm -rf "$(dirname "$EU_ICONSET_DIR")"
 
-# Ad-hoc code sign with a stable designated identifier so macOS TCC permissions persist cleanly.
-echo "==> Signing $APP_BUNDLE..."
-codesign --force --deep --sign - --identifier "com.gnometab.app" "$APP_BUNDLE"
+# Code sign with a persistent certificate if available so macOS Accessibility & Screen Recording
+# permissions survive app updates automatically (otherwise fall back to ad-hoc signing).
+SIGN_IDENTITY="${GNOMETAB_CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+    for candidate in "GnomeTab Code Signing" "Developer ID Application:" "Apple Development:"; do
+        FOUND_LINE="$(security find-identity -v -p codesigning 2>/dev/null | grep "$candidate" | head -n 1 || true)"
+        if [[ -n "$FOUND_LINE" ]]; then
+            SIGN_IDENTITY="$(echo "$FOUND_LINE" | awk '{print $2}')"
+            SIGN_LABEL="$(echo "$FOUND_LINE" | sed -E 's/.*"([^"]+)".*/\1/')"
+            break
+        fi
+    done
+fi
+
+if [[ -n "$SIGN_IDENTITY" ]]; then
+    CERT_HASH="$SIGN_IDENTITY"
+    if [[ ! "$CERT_HASH" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+        CERT_HASH="$(security find-identity -v -p codesigning 2>/dev/null | grep "$SIGN_IDENTITY" | head -n 1 | awk '{print $2}' || true)"
+    fi
+    echo "==> Signing $APP_BUNDLE with persistent identity (${SIGN_LABEL:-$SIGN_IDENTITY})..."
+    if [[ -n "$CERT_HASH" ]]; then
+        codesign --force --deep --sign "$CERT_HASH" \
+            --identifier "com.gnometab.app" \
+            --requirements "=designated => identifier \"com.gnometab.app\" and certificate leaf = H\"$CERT_HASH\"" \
+            "$APP_BUNDLE"
+    else
+        codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "com.gnometab.app" "$APP_BUNDLE"
+    fi
+else
+    echo "==> Signing $APP_BUNDLE (ad-hoc; run ./Scripts/setup-signing-cert.sh once to preserve TCC permissions across updates)..."
+    codesign --force --deep --sign - --identifier "com.gnometab.app" "$APP_BUNDLE"
+fi
 
 echo "==> Built successfully: $APP_BUNDLE"
 

@@ -6,17 +6,20 @@ public struct SettingsView: View {
     @ObservedObject public var preferences: PreferencesStore
     @ObservedObject public var permissions: PermissionsManager
     @ObservedObject public var keyboardLayout: KeyboardLayoutManager
+    @ObservedObject public var modifierRemapper: ModifierRemapper
     public var onShowPreview: () -> Void
 
     public init(
         preferences: PreferencesStore,
         permissions: PermissionsManager,
         keyboardLayout: KeyboardLayoutManager = .shared,
+        modifierRemapper: ModifierRemapper = .shared,
         onShowPreview: @escaping () -> Void
     ) {
         self.preferences = preferences
         self.permissions = permissions
         self.keyboardLayout = keyboardLayout
+        self.modifierRemapper = modifierRemapper
         self.onShowPreview = onShowPreview
     }
 
@@ -37,9 +40,14 @@ public struct SettingsView: View {
                     Label("Scrolling", systemImage: "computermouse")
                 }
 
+            keyRemapTab
+                .tabItem {
+                    Label("Key Remap", systemImage: "keyboard.macwindow")
+                }
+
             keyboardTab
                 .tabItem {
-                    Label("Keyboard", systemImage: "keyboard")
+                    Label("Layout", systemImage: "globe")
                 }
 
             appearanceTab
@@ -52,7 +60,7 @@ public struct SettingsView: View {
                     Label("Permissions", systemImage: "lock.shield")
                 }
         }
-        .frame(width: 590, height: 470)
+        .frame(width: 630, height: 490)
     }
 
     private var generalTab: some View {
@@ -208,6 +216,75 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var keyRemapTab: some View {
+        Form {
+            Section("External Keyboards (All USB & Bluetooth)") {
+                Toggle("Linux-style modifiers on external keyboards", isOn: $preferences.externalKeyboardLinuxModifiers)
+
+                shortcutRow("Left Ctrl  →  ⌘ Command", "Ctrl+C / V / X / A / Z")
+                shortcutRow("Super (Win)  →  ⌃ Control", "Terminal ^C / ^D / ^R")
+                shortcutRow("Left Alt  →  ⌥ Option (Alt)", "Alt+Tab / Tiling / AltGr")
+
+                Text("Applies automatically to any connected or hot-plugged external keyboard without changing the MacBook keyboard.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section("Built-in MacBook Keyboard") {
+                Toggle("Linux-style modifiers on MacBook keyboard", isOn: $preferences.macBookKeyboardLinuxModifiers)
+
+                shortcutRow("Fn (corner)  →  ⌘ Command", "Copy / Paste / Cut")
+                shortcutRow("Control (⌃)  →  🌐 Fn", "Fn / Globe key")
+                shortcutRow("Option (⌥)  →  ⌃ Control", "Terminal ^C (like Super)")
+                shortcutRow("Command (by Space)  →  ⌥ Alt", "Alt+Tab / Tiling / AltGr")
+
+                if preferences.macBookKeyboardLinuxModifiers && modifierRemapper.systemFnUsageType != 0 {
+                    Text("Tip: Set System Settings → Keyboard → \"Press 🌐 key to\" → Do Nothing so tapping Fn doesn't open Emoji/Input popups.")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
+
+            if modifierRemapper.hasSystemModifierConflicts {
+                Section("macOS System Modifier Keys Conflict Detected") {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("macOS System Settings currently has custom Modifier Keys swaps configured. Clear them to avoid double-swapping.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button("Clear System Swaps") {
+                            modifierRemapper.clearSystemModifierOverrides()
+                        }
+                    }
+                }
+            }
+
+            Section {
+                HStack {
+                    if let msg = modifierRemapper.lastStatusMessage {
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Text("Independent of the AltGr WEur layout tab. Mappings clear immediately if disabled.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Reset All Key Remaps") {
+                        modifierRemapper.resetAllRemappings()
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            modifierRemapper.refreshDiagnostics()
+        }
     }
 
     private var keyboardTab: some View {

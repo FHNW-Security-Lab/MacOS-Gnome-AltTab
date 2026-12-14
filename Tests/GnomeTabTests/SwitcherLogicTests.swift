@@ -464,18 +464,27 @@ struct SwitcherLogicTests {
         #expect(prefs.previewTrayBehavior == .immediate)
         #expect(prefs.showTrayForSingleWindow == true)
         #expect(prefs.includeMinimizedWindows == true)
-        #expect(prefs.includeOtherSpacesWindows == true)
+        #expect(prefs.includeOtherSpacesWindows == false)
         #expect(prefs.showAppsWithoutWindows == false)
         #expect(prefs.mouseInteractionEnabled == false)
         #expect(prefs.appearance == .classicGnome)
         #expect(prefs.screenMode == .activeScreen)
         #expect(prefs.showWindowCountBadge == true)
         #expect(prefs.appIconSize == 76)
-        #expect(prefs.thumbnailMaxWidth == 340)
+        #expect(prefs.thumbnailMaxWidth == 400)
         #expect(prefs.windowTilingEnabled == true)
         #expect(prefs.superTilingModifier == .option)
         #expect(prefs.thirdsTilingModifier == .option)
         #expect(prefs.tilingGap == 0)
+        #expect(prefs.scrollReverserEnabled == true)
+        #expect(prefs.reverseMouseScroll == true)
+        #expect(prefs.reverseTrackpadScroll == false)
+        // Keyboard layout & modifier remapping stay opt-in (OFF) by default
+        #expect(prefs.autoActivateAltGrWEur == false)
+        #expect(prefs.enforceAltGrWEurAcrossApps == false)
+        #expect(prefs.reserveRightOptionForAltGr == false)
+        #expect(prefs.externalKeyboardLinuxModifiers == false)
+        #expect(prefs.macBookKeyboardLinuxModifiers == false)
     }
 
     @Test("Instant window discovery completes rapidly without blocking AX IPC")
@@ -565,23 +574,24 @@ struct SwitcherLogicTests {
         #expect(ScrollReverserConfig.classify(isContinuous: true, scrollPhase: 2, momentumPhase: 0) == .trackpad)
         #expect(ScrollReverserConfig.classify(isContinuous: true, scrollPhase: 0, momentumPhase: 2) == .trackpad)
 
-        // 2. Default opt-in preference checks
+        // 2. Default preference checks (Scroll Reverser enabled for mouse by default)
         let prefs = makePreferences()
-        #expect(prefs.scrollReverserEnabled == false)
+        #expect(prefs.scrollReverserEnabled == true)
         #expect(prefs.reverseMouseScroll == true)
         #expect(prefs.reverseTrackpadScroll == false)
         #expect(prefs.reverseVerticalScroll == true)
         #expect(prefs.reverseHorizontalScroll == false)
 
+        let mouseOnlyCfg = ScrollReverserConfig(preferences: prefs)
+        #expect(mouseOnlyCfg.shouldReverse(device: .mouse))
+        #expect(!mouseOnlyCfg.shouldReverse(device: .trackpad))
+
+        prefs.scrollReverserEnabled = false
         let disabledCfg = ScrollReverserConfig(preferences: prefs)
         #expect(!disabledCfg.shouldReverse(device: .mouse))
         #expect(!disabledCfg.shouldReverse(device: .trackpad))
 
         prefs.scrollReverserEnabled = true
-        let mouseOnlyCfg = ScrollReverserConfig(preferences: prefs)
-        #expect(mouseOnlyCfg.shouldReverse(device: .mouse))
-        #expect(!mouseOnlyCfg.shouldReverse(device: .trackpad))
-
         prefs.reverseMouseScroll = false
         prefs.reverseTrackpadScroll = true
         let trackpadOnlyCfg = ScrollReverserConfig(preferences: prefs)
@@ -721,5 +731,30 @@ struct SwitcherLogicTests {
         let opt4End = try #require(xml[opt4Start.lowerBound...].range(of: "</keyMap>"))
         let opt4 = String(xml[opt4Start.lowerBound..<opt4End.upperBound])
         #expect(opt4.contains(#"<key code="1" output="ẞ"/>"#))
+    }
+
+    @Test("ModifierRemapper generates valid HID mappings for External and MacBook keyboards")
+    func modifierRemapperMappingsAndPayloads() throws {
+        // External keyboard: Left Ctrl -> Command, Super -> Control, Right Ctrl <-> Command
+        let ext = ModifierRemapper.externalKeyboardMappings
+        #expect(ext.contains(HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.leftCommand)))
+        #expect(ext.contains(HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftControl)))
+        #expect(!ext.contains { $0.src == HIDModifierUsage.leftOption })
+
+        // Built-in MacBook keyboard: Fn -> Command, Control -> Fn, Option -> Control, Command -> Option (Alt beside Space)
+        let mac = ModifierRemapper.macBookKeyboardMappings
+        #expect(mac.contains(HIDKeyMappingPair(src: HIDModifierUsage.appleFn, dst: HIDModifierUsage.leftCommand)))
+        #expect(mac.contains(HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.appleFn)))
+        #expect(mac.contains(HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl)))
+        #expect(mac.contains(HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftOption)))
+
+        // JSON payload must be valid JSON parseable by hidutil
+        let macPayload = ModifierRemapper.hidutilJSONPayload(for: mac)
+        let macObj = try JSONSerialization.jsonObject(with: Data(macPayload.utf8)) as? [String: Any]
+        let list = try #require(macObj?["UserKeyMapping"] as? [[String: Any]])
+        #expect(list.count == 4)
+
+        let emptyPayload = ModifierRemapper.hidutilJSONPayload(for: [])
+        #expect(emptyPayload == #"{"UserKeyMapping":[]}"#)
     }
 }

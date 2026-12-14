@@ -34,6 +34,8 @@ public final class PreferencesStore: ObservableObject {
         static let autoActivateAltGrWEur = "gnometab.autoActivateAltGrWEur"
         static let enforceAltGrWEurAcrossApps = "gnometab.enforceAltGrWEurAcrossApps"
         static let reserveRightOptionForAltGr = "gnometab.reserveRightOptionForAltGr"
+        static let externalKeyboardLinuxModifiers = "gnometab.externalKeyboardLinuxModifiers"
+        static let macBookKeyboardLinuxModifiers = "gnometab.macBookKeyboardLinuxModifiers"
         static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
 
@@ -137,6 +139,14 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(reserveRightOptionForAltGr, forKey: Keys.reserveRightOptionForAltGr) }
     }
 
+    @Published public var externalKeyboardLinuxModifiers: Bool {
+        didSet { defaults.set(externalKeyboardLinuxModifiers, forKey: Keys.externalKeyboardLinuxModifiers) }
+    }
+
+    @Published public var macBookKeyboardLinuxModifiers: Bool {
+        didSet { defaults.set(macBookKeyboardLinuxModifiers, forKey: Keys.macBookKeyboardLinuxModifiers) }
+    }
+
     @Published public var launchAtLogin: Bool = false
 
     public init(defaults: UserDefaults = .standard) {
@@ -150,13 +160,13 @@ public final class PreferencesStore: ObservableObject {
         self.showTrayForSingleWindow = defaults.object(forKey: Keys.showTrayForSingleWindow) as? Bool ?? true
         self.showAppsWithoutWindows = defaults.object(forKey: Keys.showAppsWithoutWindows) as? Bool ?? false
         self.includeMinimizedWindows = defaults.object(forKey: Keys.includeMinimizedWindows) as? Bool ?? true
-        self.includeOtherSpacesWindows = defaults.object(forKey: Keys.includeOtherSpacesWindows) as? Bool ?? true
+        self.includeOtherSpacesWindows = defaults.object(forKey: Keys.includeOtherSpacesWindows) as? Bool ?? false
         self.screenMode = defaults.string(forKey: Keys.screenMode)
             .flatMap(SwitcherScreenMode.init(rawValue:)) ?? .activeScreen
         self.appearance = defaults.string(forKey: Keys.appearance)
             .flatMap(SwitcherAppearance.init(rawValue:)) ?? .classicGnome
         self.appIconSize = defaults.object(forKey: Keys.appIconSize) as? Double ?? 76
-        self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 340
+        self.thumbnailMaxWidth = defaults.object(forKey: Keys.thumbnailMaxWidth) as? Double ?? 400
         self.showWindowCountBadge = defaults.object(forKey: Keys.showWindowCountBadge) as? Bool ?? true
         self.mouseInteractionEnabled = defaults.object(forKey: Keys.mouseInteractionEnabled) as? Bool ?? false
         self.windowTilingEnabled = defaults.object(forKey: Keys.windowTilingEnabled) as? Bool ?? true
@@ -165,7 +175,7 @@ public final class PreferencesStore: ObservableObject {
         self.thirdsTilingModifier = defaults.string(forKey: Keys.thirdsTilingModifier)
             .flatMap(TilingModifier.init(rawValue:)) ?? .option
         self.tilingGap = defaults.object(forKey: Keys.tilingGap) as? Double ?? 0
-        self.scrollReverserEnabled = defaults.object(forKey: Keys.scrollReverserEnabled) as? Bool ?? false
+        self.scrollReverserEnabled = defaults.object(forKey: Keys.scrollReverserEnabled) as? Bool ?? true
         self.reverseMouseScroll = defaults.object(forKey: Keys.reverseMouseScroll) as? Bool ?? true
         self.reverseTrackpadScroll = defaults.object(forKey: Keys.reverseTrackpadScroll) as? Bool ?? false
         self.reverseVerticalScroll = defaults.object(forKey: Keys.reverseVerticalScroll) as? Bool ?? true
@@ -173,6 +183,8 @@ public final class PreferencesStore: ObservableObject {
         self.autoActivateAltGrWEur = defaults.object(forKey: Keys.autoActivateAltGrWEur) as? Bool ?? false
         self.enforceAltGrWEurAcrossApps = defaults.object(forKey: Keys.enforceAltGrWEurAcrossApps) as? Bool ?? false
         self.reserveRightOptionForAltGr = defaults.object(forKey: Keys.reserveRightOptionForAltGr) as? Bool ?? false
+        self.externalKeyboardLinuxModifiers = defaults.object(forKey: Keys.externalKeyboardLinuxModifiers) as? Bool ?? false
+        self.macBookKeyboardLinuxModifiers = defaults.object(forKey: Keys.macBookKeyboardLinuxModifiers) as? Bool ?? false
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
@@ -208,18 +220,18 @@ public final class PreferencesStore: ObservableObject {
         showTrayForSingleWindow = true
         showAppsWithoutWindows = false
         includeMinimizedWindows = true
-        includeOtherSpacesWindows = true
+        includeOtherSpacesWindows = false
         screenMode = .activeScreen
         appearance = .classicGnome
         appIconSize = 76
-        thumbnailMaxWidth = 340
+        thumbnailMaxWidth = 400
         showWindowCountBadge = true
         mouseInteractionEnabled = false
         windowTilingEnabled = true
         superTilingModifier = .option
         thirdsTilingModifier = .option
         tilingGap = 0
-        scrollReverserEnabled = false
+        scrollReverserEnabled = true
         reverseMouseScroll = true
         reverseTrackpadScroll = false
         reverseVerticalScroll = true
@@ -227,6 +239,8 @@ public final class PreferencesStore: ObservableObject {
         autoActivateAltGrWEur = false
         enforceAltGrWEurAcrossApps = false
         reserveRightOptionForAltGr = false
+        externalKeyboardLinuxModifiers = false
+        macBookKeyboardLinuxModifiers = false
         setLaunchAtLogin(true)
     }
 }
