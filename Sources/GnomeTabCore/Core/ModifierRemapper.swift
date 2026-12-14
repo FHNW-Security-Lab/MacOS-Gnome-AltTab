@@ -33,23 +33,46 @@ public enum HIDModifierUsage {
     public static let appleFn: UInt64      = 0xFF00000003
 }
 
+/// Snapshot of a connected macOS HID keyboard service discovered via IORegistry.
+public struct ConnectedHIDKeyboard: Equatable, Sendable {
+    public let registryID: UInt64
+    public let builtIn: Bool
+    public let vendorID: Int?
+    public let productID: Int?
+    public let locationID: Int?
+    public let productName: String
+    public let systemModifierPairs: [HIDKeyMappingPair]
+
+    public var hidutilMatchJSON: String {
+        var parts: [String] = [
+            "\"Built-In\":\(builtIn ? "true" : "false")",
+            "\"DeviceUsagePage\":1",
+            "\"DeviceUsage\":6"
+        ]
+        if let vendorID { parts.append("\"VendorID\":\(vendorID)") }
+        if let productID { parts.append("\"ProductID\":\(productID)") }
+        if let locationID { parts.append("\"LocationID\":\(locationID)") }
+        return "{\(parts.joined(separator: ","))}"
+    }
+}
+
 /// Manages per-keyboard macOS HID modifier remapping separately for External USB/Bluetooth keyboards
 /// and the Built-in MacBook keyboard via Apple's official `hidutil` / IOKit HID `UserKeyMapping`.
-/// Automatically re-applies when external keyboards are hot-plugged or after system wake.
+/// Automatically reads each keyboard's active macOS System Settings `HIDKeyboardModifierMappingPairs`
+/// and computes `UserKeyMapping = desired ∘ system⁻¹` so System Settings swaps never double-swap or invert keys.
 public final class ModifierRemapper: ObservableObject {
     public static let shared = ModifierRemapper()
 
     @Published public private(set) var hasSystemModifierConflicts: Bool = false
     @Published public private(set) var systemFnUsageType: Int = 0
+    @Published public private(set) var connectedKeyboards: [ConnectedHIDKeyboard] = []
     @Published public private(set) var lastStatusMessage: String?
 
-    /// Matching dictionary targeting ONLY external keyboards (USB & Bluetooth, excluding Apple internal keyboard).
+    /// Fallback matching dictionaries (used when clearing all devices).
     public static let externalKeyboardMatchJSON = #"{"Built-In":false,"DeviceUsagePage":1,"DeviceUsage":6}"#
-
-    /// Matching dictionary targeting ONLY the built-in MacBook keyboard.
     public static let macBookKeyboardMatchJSON = #"{"Built-In":true,"DeviceUsagePage":1,"DeviceUsage":6}"#
 
-    /// Linux-style External Keyboard mapping:
+    /// Linux-style External Keyboard mapping (physical key -> desired macOS modifier):
     /// - Physical Left Ctrl  -> Left Command (⌘) for standard Copy/Paste/Cut (Ctrl+C/V/X/A/Z)
     /// - Physical Super/Win  -> Left Control (⌃) for Terminal ^C/^D/^R
     /// - Physical Left Alt   -> unchanged Left Option/Alt (⌥) beside Space
@@ -61,7 +84,7 @@ public final class ModifierRemapper: ObservableObject {
         HIDKeyMappingPair(src: HIDModifierUsage.rightCommand, dst: HIDModifierUsage.rightControl)
     ]
 
-    /// Linux-style Built-in MacBook Keyboard mapping (matching external PC layout left-to-right):
+    /// Linux-style Built-in MacBook Keyboard mapping (physical key -> desired macOS modifier):
     /// - Physical Fn (corner)        -> Left Command (⌘) for Copy/Paste/Cut (same corner as PC Left Ctrl)
     /// - Physical Control (2nd)      -> Fn / Globe (🌐)
     /// - Physical Option (3rd)       -> Left Control (⌃) for Terminal ^C (matching PC Super)
@@ -88,12 +111,87 @@ public final class ModifierRemapper: ObservableObject {
         stopMonitoring()
     }
 
+    /// Composes `UserKeyMapping` against macOS System Settings's active `HIDKeyboardModifierMappingPairs` (`S`).
+    /// Because macOS applies `HIDKeyboardModifierMappingPairs` (`S`) first and `UserKeyMapping` (`U`) second,
+    /// achieving `U(S(physical)) = desired(physical)` requires setting `U[S(physical)] = desired(physical)`
+    /// and omitting trivial identity pairs (`S(physical) == desired(physical)`).
+    public static func composeUserKeyMapping(
+        desired: [HIDKeyMappingPair],
+        systemPairs: [HIDKeyMappingPair]
+    ) -> [HIDKeyMappingPair] {
+        var sysMap: [UInt64: UInt64] = [:]
+        for pair in systemPairs {
+            sysMap[pair.src] = pair.dst
+        }
+
+        var result: [HIDKeyMappingPair] = []
+        result.reserveCapacity(desired.count)
+
+        for pair in desired {
+            let afterSystem = sysMap[pair.src] ?? pair.src
+            if afterSystem != pair.dst {
+                result.append(HIDKeyMappingPair(src: afterSystem, dst: pair.dst))
+            }
+        }
+        return result
+    }
+
     /// Builds the exact JSON payload passed to `hidutil property --set`.
     public static func hidutilJSONPayload(for mappings: [HIDKeyMappingPair]) -> String {
         let items = mappings.map { pair in
             "{\"HIDKeyboardModifierMappingSrc\":\(pair.src),\"HIDKeyboardModifierMappingDst\":\(pair.dst)}"
         }
         return "{\"UserKeyMapping\":[\(items.joined(separator: ","))]}"
+    }
+
+    /// Discovers every connected HID keyboard service and its live `HIDKeyboardModifierMappingPairs` directly from IORegistry.
+    public static func discoverConnectedKeyboards() -> [ConnectedHIDKeyboard] {
+        var iter: io_iterator_t = 0
+        let kr = IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDEventService"), &iter)
+        guard kr == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iter) }
+
+        var keyboards: [ConnectedHIDKeyboard] = []
+        while case let svc = IOIteratorNext(iter), svc != 0 {
+            defer { IOObjectRelease(svc) }
+
+            let page = IORegistryEntryCreateCFProperty(svc, "PrimaryUsagePage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+            let usage = IORegistryEntryCreateCFProperty(svc, "PrimaryUsage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+            guard page == 1 && usage == 6 else { continue }
+
+            var regID: UInt64 = 0
+            IORegistryEntryGetRegistryEntryID(svc, &regID)
+
+            let builtIn = (IORegistryEntryCreateCFProperty(svc, "Built-In" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool) ?? false
+            let vendorID = IORegistryEntryCreateCFProperty(svc, "VendorID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
+            let productID = IORegistryEntryCreateCFProperty(svc, "ProductID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
+            let locationID = IORegistryEntryCreateCFProperty(svc, "LocationID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
+            let productName = IORegistryEntryCreateCFProperty(svc, "Product" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+                ?? (builtIn ? "Apple Internal Keyboard" : "External Keyboard")
+
+            var sysPairs: [HIDKeyMappingPair] = []
+            if let props = IORegistryEntryCreateCFProperty(svc, "HIDEventServiceProperties" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+               let rawPairs = props["HIDKeyboardModifierMappingPairs"] as? [[String: Any]] {
+                for entry in rawPairs {
+                    if let srcNum = entry["HIDKeyboardModifierMappingSrc"] as? NSNumber,
+                       let dstNum = entry["HIDKeyboardModifierMappingDst"] as? NSNumber {
+                        sysPairs.append(HIDKeyMappingPair(src: srcNum.uint64Value, dst: dstNum.uint64Value))
+                    }
+                }
+            }
+
+            keyboards.append(ConnectedHIDKeyboard(
+                registryID: regID,
+                builtIn: builtIn,
+                vendorID: vendorID,
+                productID: productID,
+                locationID: locationID,
+                productName: productName,
+                systemModifierPairs: sysPairs
+            ))
+        }
+
+        return keyboards
     }
 
     /// Starts hot-plug & wake monitoring and applies current modifier preferences if enabled.
@@ -146,35 +244,62 @@ public final class ModifierRemapper: ObservableObject {
         }
     }
 
-    /// Applies enabled remappings and (when `clearDisabled` is true) resets disabled groups back to stock macOS keys.
+    /// Applies per-device compensated mappings (accounting for each keyboard's live macOS System Settings swaps)
+    /// and clears disabled keyboard groups back to empty `UserKeyMapping`.
     public func applyCurrentPreferences(clearDisabled: Bool = true) {
         let externalEnabled = preferences.externalKeyboardLinuxModifiers
         let macBookEnabled = preferences.macBookKeyboardLinuxModifiers
 
         workQueue.async { [weak self] in
             guard let self else { return }
+            let devices = Self.discoverConnectedKeyboards()
             var errors: [String] = []
 
-            if externalEnabled {
-                if let err = self.runHidutil(
-                    matching: Self.externalKeyboardMatchJSON,
-                    mappings: Self.externalKeyboardMappings
-                ) {
-                    errors.append("External: \(err)")
+            if devices.isEmpty {
+                // Fallback if IORegistry discovery returned nothing.
+                if externalEnabled {
+                    if let err = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: Self.externalKeyboardMappings) {
+                        errors.append("External: \(err)")
+                    }
+                } else if clearDisabled {
+                    _ = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: [])
                 }
-            } else if clearDisabled {
-                _ = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: [])
-            }
 
-            if macBookEnabled {
-                if let err = self.runHidutil(
-                    matching: Self.macBookKeyboardMatchJSON,
-                    mappings: Self.macBookKeyboardMappings
-                ) {
-                    errors.append("MacBook: \(err)")
+                if macBookEnabled {
+                    if let err = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: Self.macBookKeyboardMappings) {
+                        errors.append("MacBook: \(err)")
+                    }
+                } else if clearDisabled {
+                    _ = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: [])
                 }
-            } else if clearDisabled {
-                _ = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: [])
+            } else {
+                for device in devices {
+                    if device.builtIn {
+                        if macBookEnabled {
+                            let composed = Self.composeUserKeyMapping(
+                                desired: Self.macBookKeyboardMappings,
+                                systemPairs: device.systemModifierPairs
+                            )
+                            if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
+                                errors.append("\(device.productName): \(err)")
+                            }
+                        } else if clearDisabled {
+                            _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                        }
+                    } else {
+                        if externalEnabled {
+                            let composed = Self.composeUserKeyMapping(
+                                desired: Self.externalKeyboardMappings,
+                                systemPairs: device.systemModifierPairs
+                            )
+                            if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
+                                errors.append("\(device.productName): \(err)")
+                            }
+                        } else if clearDisabled {
+                            _ = self.runHidutil(matching: device.hidutilMatchJSON, mappings: [])
+                        }
+                    }
+                }
             }
 
             DispatchQueue.main.async {
@@ -182,7 +307,10 @@ public final class ModifierRemapper: ObservableObject {
                 if !errors.isEmpty {
                     self.lastStatusMessage = errors.joined(separator: " • ")
                 } else if externalEnabled || macBookEnabled {
-                    self.lastStatusMessage = "Active HID modifier remapping applied."
+                    let compensatedNote = devices.contains { !$0.systemModifierPairs.isEmpty }
+                        ? " (auto-compensated for macOS System Modifier Keys)"
+                        : ""
+                    self.lastStatusMessage = "Active HID modifier remapping applied\(compensatedNote)."
                 } else {
                     self.lastStatusMessage = nil
                 }
@@ -206,10 +334,11 @@ public final class ModifierRemapper: ObservableObject {
         }
     }
 
-    /// Checks for conflicting macOS System Settings → Modifier Keys overrides (`com.apple.keyboard.modifiermapping.*`)
-    /// and reads `AppleFnUsageType` so the UI can warn about double-swapping or Globe key popups.
+    /// Refreshes connected keyboard list, live System Settings modifier overrides, and Globe/Fn behavior.
     public func refreshDiagnostics() {
-        hasSystemModifierConflicts = Self.detectSystemModifierMappingConflicts()
+        let devices = Self.discoverConnectedKeyboards()
+        connectedKeyboards = devices
+        hasSystemModifierConflicts = devices.contains { !$0.systemModifierPairs.isEmpty } || Self.detectSystemModifierMappingConflicts()
         if let hi = UserDefaults.standard.persistentDomain(forName: "com.apple.HIToolbox"),
            let fnType = hi["AppleFnUsageType"] as? Int {
             systemFnUsageType = fnType
@@ -218,8 +347,6 @@ public final class ModifierRemapper: ObservableObject {
         }
     }
 
-    /// Detects whether macOS System Settings currently has non-empty `com.apple.keyboard.modifiermapping.*` entries
-    /// that could double-swap modifiers if combined with GnomeTab's HID remapper.
     public static func detectSystemModifierMappingConflicts() -> Bool {
         let hostDomain = CFPreferencesCopyKeyList(
             kCFPreferencesAnyApplication,
@@ -240,8 +367,7 @@ public final class ModifierRemapper: ObservableObject {
         return false
     }
 
-    /// Removes conflicting macOS System Settings modifier overrides (`com.apple.keyboard.modifiermapping.*`)
-    /// so GnomeTab's per-keyboard HID remapping is the single source of truth without double-swapping.
+    /// Removes persisted macOS System Settings modifier overrides (`com.apple.keyboard.modifiermapping.*`).
     public func clearSystemModifierOverrides() {
         let hostDomain = CFPreferencesCopyKeyList(
             kCFPreferencesAnyApplication,
@@ -266,7 +392,7 @@ public final class ModifierRemapper: ObservableObject {
 
         refreshDiagnostics()
         applyCurrentPreferences(clearDisabled: false)
-        lastStatusMessage = "Cleared macOS System Settings modifier overrides. Re-plug or toggle if macOS cached old swaps."
+        lastStatusMessage = "Cleared saved macOS modifier overrides (active swaps are automatically compensated)."
     }
 
     private func scheduleReapply() {

@@ -248,16 +248,16 @@ public struct SettingsView: View {
             }
 
             if modifierRemapper.hasSystemModifierConflicts {
-                Section("macOS System Modifier Keys Conflict Detected") {
+                Section("macOS System Modifier Keys Detected") {
                     HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                        Text("macOS System Settings currently has custom Modifier Keys swaps configured. Clear them to avoid double-swapping.")
+                        Image(systemName: "checkmark.shield.fill")
+                            .foregroundColor(.blue)
+                        Text("Existing macOS System Settings modifier swaps were detected and are automatically compensated per keyboard so keys never double-swap.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         Spacer()
-                        Button("Clear System Swaps") {
-                            modifierRemapper.clearSystemModifierOverrides()
+                        Button("Re-sync") {
+                            modifierRemapper.applyCurrentPreferences(clearDisabled: true)
                         }
                     }
                 }

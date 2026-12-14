@@ -757,4 +757,59 @@ struct SwitcherLogicTests {
         let emptyPayload = ModifierRemapper.hidutilJSONPayload(for: [])
         #expect(emptyPayload == #"{"UserKeyMapping":[]}"#)
     }
+
+    @Test("ModifierRemapper composes against active macOS System Settings swaps without double-swapping")
+    func modifierRemapperCompensatesSystemModifierSwaps() {
+        // Helper simulating macOS HID pipeline: System Settings (S) runs first, then UserKeyMapping (U) runs second.
+        func simulate(physical: UInt64, system: [HIDKeyMappingPair], user: [HIDKeyMappingPair]) -> UInt64 {
+            let afterSys = system.first(where: { $0.src == physical })?.dst ?? physical
+            return user.first(where: { $0.src == afterSys })?.dst ?? afterSys
+        }
+
+        let sysCtrlCmdSwap: [HIDKeyMappingPair] = [
+            HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftControl),
+            HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.leftCommand),
+            HIDKeyMappingPair(src: HIDModifierUsage.rightCommand, dst: HIDModifierUsage.rightControl),
+            HIDKeyMappingPair(src: HIDModifierUsage.rightControl, dst: HIDModifierUsage.rightCommand)
+        ]
+
+        // 1. Built-in MacBook WITH existing System Settings Ctrl<->Cmd swap:
+        let macUser = ModifierRemapper.composeUserKeyMapping(
+            desired: ModifierRemapper.macBookKeyboardMappings,
+            systemPairs: sysCtrlCmdSwap
+        )
+        #expect(simulate(physical: HIDModifierUsage.appleFn, system: sysCtrlCmdSwap, user: macUser) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: sysCtrlCmdSwap, user: macUser) == HIDModifierUsage.appleFn)
+        #expect(simulate(physical: HIDModifierUsage.leftOption, system: sysCtrlCmdSwap, user: macUser) == HIDModifierUsage.leftControl)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: sysCtrlCmdSwap, user: macUser) == HIDModifierUsage.leftOption)
+
+        // 2. Built-in MacBook WITHOUT System Settings swap:
+        let macClean = ModifierRemapper.composeUserKeyMapping(
+            desired: ModifierRemapper.macBookKeyboardMappings,
+            systemPairs: []
+        )
+        #expect(simulate(physical: HIDModifierUsage.appleFn, system: [], user: macClean) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: [], user: macClean) == HIDModifierUsage.appleFn)
+        #expect(simulate(physical: HIDModifierUsage.leftOption, system: [], user: macClean) == HIDModifierUsage.leftControl)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: [], user: macClean) == HIDModifierUsage.leftOption)
+
+        // 3. External keyboard WITH existing System Settings Ctrl<->Cmd swap: must emit empty U (zero double-swap!)
+        let extSwapped = ModifierRemapper.composeUserKeyMapping(
+            desired: ModifierRemapper.externalKeyboardMappings,
+            systemPairs: sysCtrlCmdSwap
+        )
+        #expect(extSwapped.isEmpty)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: sysCtrlCmdSwap, user: extSwapped) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: sysCtrlCmdSwap, user: extSwapped) == HIDModifierUsage.leftControl)
+        #expect(simulate(physical: HIDModifierUsage.leftOption, system: sysCtrlCmdSwap, user: extSwapped) == HIDModifierUsage.leftOption)
+
+        // 4. Brand-new external keyboard WITHOUT System Settings swap:
+        let extClean = ModifierRemapper.composeUserKeyMapping(
+            desired: ModifierRemapper.externalKeyboardMappings,
+            systemPairs: []
+        )
+        #expect(extClean.count == 4)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: [], user: extClean) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: [], user: extClean) == HIDModifierUsage.leftControl)
+    }
 }
