@@ -619,4 +619,47 @@ struct SwitcherLogicTests {
         #expect(abs(scrollEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) - 8.25) < 0.01)
         #expect(scrollEvent.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 9)
     }
+
+    @Test("KeyboardLayoutManager matches AltGr WEur and distinguishes Right Option (AltGr) from Left Option")
+    func altGrWEurMatchingAndRightOptionDetection() throws {
+        // Input source matching
+        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "org.unknown.keylayout.AltGrWEurv15", localizedName: "AltGr WEur v1.5"))
+        #expect(KeyboardLayoutManager.matchesAltGrWEur(id: "custom.id", localizedName: "AltGr WEur v1.5"))
+        #expect(!KeyboardLayoutManager.matchesAltGrWEur(id: "com.apple.keylayout.US", localizedName: "U.S."))
+
+        // Right Option (AltGr) device bit detection
+        let leftOnly = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x00000020)
+        let rightOnly = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x00000040)
+        let bothOpt = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x00000020 | 0x00000040)
+        #expect(!HotkeyManager.isRightOptionOnly(flags: leftOnly))
+        #expect(HotkeyManager.isRightOptionOnly(flags: rightOnly))
+        #expect(!HotkeyManager.isRightOptionOnly(flags: bothOpt))
+
+        // Isolated install/uninstall file handling using a temporary directory
+        let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent("gnometab-kb-test-\(UUID().uuidString)")
+        let fakeSystemDir = tempRoot.appendingPathComponent("system", isDirectory: true)
+        let fakeUserDir = tempRoot.appendingPathComponent("user", isDirectory: true)
+        let fakeSourceLayout = tempRoot.appendingPathComponent("altgr-weur.keylayout")
+        let fakeSourceIcon = tempRoot.appendingPathComponent("altgr-weur.icns")
+        try FileManager.default.createDirectory(at: fakeSystemDir, withIntermediateDirectories: true)
+        try Data("<keyboard name=\"AltGr WEur v1.5\"/>".utf8).write(to: fakeSourceLayout)
+        try Data([0x69, 0x63, 0x6E, 0x73]).write(to: fakeSourceIcon)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let manager = KeyboardLayoutManager(userLayoutsDir: fakeUserDir, systemLayoutsDir: fakeSystemDir)
+        #expect(!manager.status.isInstalledInUser)
+
+        _ = manager.installAndActivate(
+            sourceLayoutURL: fakeSourceLayout,
+            sourceIconURL: fakeSourceIcon,
+            registerWithSystem: false
+        )
+        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.keylayout").path))
+        #expect(FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.icns").path))
+        #expect(manager.status.isInstalledInUser)
+
+        #expect(manager.uninstallUserLayout())
+        #expect(!FileManager.default.fileExists(atPath: fakeUserDir.appendingPathComponent("altgr-weur.keylayout").path))
+        #expect(!manager.status.isInstalledInUser)
+    }
 }

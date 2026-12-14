@@ -6,6 +6,7 @@ import SwiftUI
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = PreferencesStore.shared
     private let permissions = PermissionsManager.shared
+    private let keyboardLayout = KeyboardLayoutManager.shared
     private lazy var controller = SwitcherController(preferences: preferences, permissions: permissions)
 
     private var hotkeyManager: HotkeyManager?
@@ -18,6 +19,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shortcutStatusMenuItem: NSMenuItem?
     private var tilingToggleMenuItem: NSMenuItem?
     private var scrollReverserToggleMenuItem: NSMenuItem?
+    private var altGrLayoutMenuItem: NSMenuItem?
     private var permissionStatusMenuItem: NSMenuItem?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -68,6 +70,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.updateStatusMenu()
             }
             .store(in: &cancellables)
+
+        keyboardLayout.$status
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateStatusMenu()
+            }
+            .store(in: &cancellables)
+
+        if preferences.autoActivateAltGrWEur {
+            keyboardLayout.installAndActivate()
+        }
 
         preferences.$triggerModifier
             .combineLatest(preferences.$alsoInterceptCommandTab, preferences.$windowTilingEnabled)
@@ -178,6 +191,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.scrollReverserToggleMenuItem = scrollToggle
         menu.addItem(scrollToggle)
 
+        let altGrItem = NSMenuItem(title: "Keyboard: AltGr WEur v1.5", action: #selector(activateAltGrWEurFromMenu), keyEquivalent: "")
+        altGrItem.target = self
+        self.altGrLayoutMenuItem = altGrItem
+        menu.addItem(altGrItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -217,6 +235,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         tilingToggleMenuItem?.state = preferences.windowTilingEnabled ? .on : .off
         scrollReverserToggleMenuItem?.state = preferences.scrollReverserEnabled ? .on : .off
+        altGrLayoutMenuItem?.state = keyboardLayout.status.isSelected ? .on : .off
+        altGrLayoutMenuItem?.title = keyboardLayout.status.isInstalled
+            ? "Keyboard: AltGr WEur v1.5"
+            : "Install & Activate AltGr WEur v1.5"
     }
 
     @objc private func toggleWindowTiling() {
@@ -227,6 +249,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleScrollReverser() {
         preferences.scrollReverserEnabled.toggle()
         scrollReverser.syncWithPreferences()
+        updateStatusMenu()
+    }
+
+    @objc private func activateAltGrWEurFromMenu() {
+        keyboardLayout.installAndActivate()
         updateStatusMenu()
     }
 
@@ -262,13 +289,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsView = SettingsView(
             preferences: preferences,
             permissions: permissions,
+            keyboardLayout: keyboardLayout,
             onShowPreview: { [weak self] in
                 self?.controller.openInteractivePreview()
             }
         )
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 440),
+            contentRect: NSRect(x: 0, y: 0, width: 590, height: 470),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

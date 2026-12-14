@@ -189,6 +189,8 @@ public final class HotkeyManager {
 
         // 3. When switcher is CLOSED, listen for trigger modifier + Tab / key-above-Tab and window tiling hotkeys.
         if !isOpen {
+            let isRightOptionOnly = Self.isRightOptionOnly(flags: flags)
+
             if let matchedModifier = matchingTriggerModifier(for: flags) {
                 if keyCode == KeyCode.tab {
                     activeSessionModifier = matchedModifier
@@ -196,9 +198,12 @@ public final class HotkeyManager {
                     return nil
                 }
                 if keyCode == KeyCode.ansiGrave || keyCode == KeyCode.isoSection {
-                    activeSessionModifier = matchedModifier
-                    onAction(.openCurrentAppWindows(reverse: hasShift, modifier: matchedModifier))
-                    return nil
+                    // When Right Option is reserved for AltGr WEur, let Right Option + ` / § type symbols (| / `).
+                    if !(preferences.reserveRightOptionForAltGr && matchedModifier == .option && isRightOptionOnly) {
+                        activeSessionModifier = matchedModifier
+                        onAction(.openCurrentAppWindows(reverse: hasShift, modifier: matchedModifier))
+                        return nil
+                    }
                 }
             }
 
@@ -275,28 +280,41 @@ public final class HotkeyManager {
         return nil
     }
 
+    /// Returns true when Right Option (AltGr) is held and Left Option is not held (device-dependent IOKit flag bits).
+    public static func isRightOptionOnly(flags: CGEventFlags) -> Bool {
+        let leftOptionBit: UInt64 = 0x00000020   // NX_DEVICELALTKEYMASK
+        let rightOptionBit: UInt64 = 0x00000040  // NX_DEVICERALTKEYMASK
+        let raw = flags.rawValue
+        return (raw & rightOptionBit) != 0 && (raw & leftOptionBit) == 0
+    }
+
     /// Matches global GNOME window tiling shortcuts (Super+Arrows for halves/maximize/restore, Alt+1/2/3 for thirds).
     /// Requires exact modifier match including Shift absence so text-selection shortcuts like Cmd+Shift+Left pass through.
     private func matchingTileAction(keyCode: Int64, flags: CGEventFlags) -> WindowTileAction? {
         let exactModifierMask: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
         let activeModifiers = flags.intersection(exactModifierMask)
+        let reserveRightOpt = preferences.reserveRightOptionForAltGr && Self.isRightOptionOnly(flags: flags)
 
         if activeModifiers == preferences.superTilingModifier.cgEventFlags {
-            switch keyCode {
-            case KeyCode.leftArrow: return .leftHalf
-            case KeyCode.rightArrow: return .rightHalf
-            case KeyCode.upArrow: return .maximize
-            case KeyCode.downArrow: return .restore
-            default: break
+            if !(reserveRightOpt && preferences.superTilingModifier == .option) {
+                switch keyCode {
+                case KeyCode.leftArrow: return .leftHalf
+                case KeyCode.rightArrow: return .rightHalf
+                case KeyCode.upArrow: return .maximize
+                case KeyCode.downArrow: return .restore
+                default: break
+                }
             }
         }
 
         if activeModifiers == preferences.thirdsTilingModifier.cgEventFlags {
-            switch keyCode {
-            case KeyCode.key1, KeyCode.keypad1: return .leftThird
-            case KeyCode.key2, KeyCode.keypad2: return .middleThird
-            case KeyCode.key3, KeyCode.keypad3: return .rightThird
-            default: break
+            if !(reserveRightOpt && preferences.thirdsTilingModifier == .option) {
+                switch keyCode {
+                case KeyCode.key1, KeyCode.keypad1: return .leftThird
+                case KeyCode.key2, KeyCode.keypad2: return .middleThird
+                case KeyCode.key3, KeyCode.keypad3: return .rightThird
+                default: break
+                }
             }
         }
 

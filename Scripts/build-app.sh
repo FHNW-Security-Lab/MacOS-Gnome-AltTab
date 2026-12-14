@@ -152,6 +152,112 @@ SWIFT
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET_DIR")"
 
+# Bundle AltGr WEur v1.5 keyboard layout and generated EU flag icon
+echo "==> Bundling AltGr WEur v1.5 keyboard layout..."
+KB_DIR="$RESOURCES_DIR/KeyboardLayouts"
+mkdir -p "$KB_DIR"
+cp "$ROOT_DIR/Resources/KeyboardLayouts/altgr-weur.keylayout" "$KB_DIR/altgr-weur.keylayout"
+
+EU_ICONSET_DIR="$(mktemp -d)/altgr-weur.iconset"
+mkdir -p "$EU_ICONSET_DIR"
+
+swift - "$EU_ICONSET_DIR" <<'SWIFT'
+import AppKit
+import Foundation
+
+let outDir = CommandLine.arguments[1]
+
+func renderEUFlag(px: Int) -> Data? {
+    let size = CGFloat(px)
+    let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: px,
+        pixelsHigh: px,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    )!
+    rep.size = NSSize(width: size, height: size)
+
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+
+    let flagW = size * 0.92
+    let flagH = flagW * (2.0 / 3.0)
+    let flagRect = NSRect(
+        x: (size - flagW) / 2.0,
+        y: (size - flagH) / 2.0,
+        width: flagW,
+        height: flagH
+    )
+
+    let corner = max(1.0, size * 0.05)
+    let flagPath = NSBezierPath(roundedRect: flagRect, xRadius: corner, yRadius: corner)
+    NSColor(calibratedRed: 0.0, green: 0.20, blue: 0.60, alpha: 1.0).setFill()
+    flagPath.fill()
+
+    // 12 golden 5-pointed stars arranged in a circle (official EU flag geometry)
+    let cx = flagRect.midX
+    let cy = flagRect.midY
+    let ringRadius = flagH * (1.0 / 3.0)
+    let outerStarR = flagH * (1.0 / 16.5)
+    let innerStarR = outerStarR * 0.40
+
+    NSColor(calibratedRed: 1.0, green: 0.80, blue: 0.0, alpha: 1.0).setFill()
+
+    for i in 0..<12 {
+        let angle = CGFloat(i) * (2.0 * .pi / 12.0) + (.pi / 2.0)
+        let sx = cx + ringRadius * cos(angle)
+        let sy = cy + ringRadius * sin(angle)
+
+        let star = NSBezierPath()
+        for p in 0..<10 {
+            let r = (p % 2 == 0) ? outerStarR : innerStarR
+            let theta = (.pi / 2.0) + CGFloat(p) * (.pi / 5.0)
+            let pt = NSPoint(x: sx + r * cos(theta), y: sy + r * sin(theta))
+            if p == 0 {
+                star.move(to: pt)
+            } else {
+                star.line(to: pt)
+            }
+        }
+        star.close()
+        star.fill()
+    }
+
+    NSColor(white: 1.0, alpha: 0.16).setStroke()
+    flagPath.lineWidth = max(0.75, size * 0.015)
+    flagPath.stroke()
+
+    NSGraphicsContext.restoreGraphicsState()
+    return rep.representation(using: .png, properties: [:])
+}
+
+let specs: [(String, Int)] = [
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512)
+]
+
+for (name, px) in specs {
+    if let data = renderEUFlag(px: px) {
+        try data.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+    }
+}
+SWIFT
+
+iconutil -c icns "$EU_ICONSET_DIR" -o "$KB_DIR/altgr-weur.icns"
+rm -rf "$(dirname "$EU_ICONSET_DIR")"
+
 # Ad-hoc code sign with a stable designated identifier so macOS TCC permissions persist cleanly.
 echo "==> Signing $APP_BUNDLE..."
 codesign --force --deep --sign - --identifier "com.gnometab.app" "$APP_BUNDLE"

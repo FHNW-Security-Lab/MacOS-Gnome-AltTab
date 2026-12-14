@@ -31,6 +31,8 @@ public final class PreferencesStore: ObservableObject {
         static let reverseTrackpadScroll = "gnometab.reverseTrackpadScroll"
         static let reverseVerticalScroll = "gnometab.reverseVerticalScroll"
         static let reverseHorizontalScroll = "gnometab.reverseHorizontalScroll"
+        static let autoActivateAltGrWEur = "gnometab.autoActivateAltGrWEur"
+        static let reserveRightOptionForAltGr = "gnometab.reserveRightOptionForAltGr"
         static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
 
@@ -122,6 +124,14 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(reverseHorizontalScroll, forKey: Keys.reverseHorizontalScroll) }
     }
 
+    @Published public var autoActivateAltGrWEur: Bool {
+        didSet { defaults.set(autoActivateAltGrWEur, forKey: Keys.autoActivateAltGrWEur) }
+    }
+
+    @Published public var reserveRightOptionForAltGr: Bool {
+        didSet { defaults.set(reserveRightOptionForAltGr, forKey: Keys.reserveRightOptionForAltGr) }
+    }
+
     @Published public var launchAtLogin: Bool = false
 
     public init(defaults: UserDefaults = .standard) {
@@ -155,6 +165,8 @@ public final class PreferencesStore: ObservableObject {
         self.reverseTrackpadScroll = defaults.object(forKey: Keys.reverseTrackpadScroll) as? Bool ?? false
         self.reverseVerticalScroll = defaults.object(forKey: Keys.reverseVerticalScroll) as? Bool ?? true
         self.reverseHorizontalScroll = defaults.object(forKey: Keys.reverseHorizontalScroll) as? Bool ?? false
+        self.autoActivateAltGrWEur = defaults.object(forKey: Keys.autoActivateAltGrWEur) as? Bool ?? false
+        self.reserveRightOptionForAltGr = defaults.object(forKey: Keys.reserveRightOptionForAltGr) as? Bool ?? false
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
@@ -206,6 +218,8 @@ public final class PreferencesStore: ObservableObject {
         reverseTrackpadScroll = false
         reverseVerticalScroll = true
         reverseHorizontalScroll = false
+        autoActivateAltGrWEur = false
+        reserveRightOptionForAltGr = false
         setLaunchAtLogin(true)
     }
 }

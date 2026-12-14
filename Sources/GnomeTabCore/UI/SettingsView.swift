@@ -5,15 +5,18 @@ import SwiftUI
 public struct SettingsView: View {
     @ObservedObject public var preferences: PreferencesStore
     @ObservedObject public var permissions: PermissionsManager
+    @ObservedObject public var keyboardLayout: KeyboardLayoutManager
     public var onShowPreview: () -> Void
 
     public init(
         preferences: PreferencesStore,
         permissions: PermissionsManager,
+        keyboardLayout: KeyboardLayoutManager = .shared,
         onShowPreview: @escaping () -> Void
     ) {
         self.preferences = preferences
         self.permissions = permissions
+        self.keyboardLayout = keyboardLayout
         self.onShowPreview = onShowPreview
     }
 
@@ -34,6 +37,11 @@ public struct SettingsView: View {
                     Label("Scrolling", systemImage: "computermouse")
                 }
 
+            keyboardTab
+                .tabItem {
+                    Label("Keyboard", systemImage: "keyboard")
+                }
+
             appearanceTab
                 .tabItem {
                     Label("Appearance", systemImage: "paintbrush")
@@ -44,7 +52,7 @@ public struct SettingsView: View {
                     Label("Permissions", systemImage: "lock.shield")
                 }
         }
-        .frame(width: 540, height: 440)
+        .frame(width: 590, height: 470)
     }
 
     private var generalTab: some View {
@@ -200,6 +208,87 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var keyboardTab: some View {
+        let status = keyboardLayout.status
+
+        return Form {
+            Section("AltGr WEur v1.5 Keyboard Layout") {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: status.isSelected ? "checkmark.circle.fill" : (status.isInstalled ? "keyboard.fill" : "keyboard.badge.ellipsis"))
+                        .font(.title2)
+                        .foregroundColor(status.isSelected ? .green : (status.isInstalled ? .blue : .secondary))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AltGr WEur v1.5")
+                            .font(.headline)
+                        Text(
+                            status.isSelected
+                                ? "Active input source (\(status.installLocationDescription))"
+                                : (status.isInstalled
+                                    ? "Installed in \(status.installLocationDescription) • Current layout: \(status.currentLayoutName)"
+                                    : "Bundled inside GnomeTab • Current layout: \(status.currentLayoutName)")
+                        )
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    if status.isSelected {
+                        Text("Active")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.green)
+                    } else {
+                        Button(status.isInstalled ? "Activate" : "Install & Activate") {
+                            keyboardLayout.installAndActivate()
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+
+                if let msg = keyboardLayout.lastFeedbackMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                HStack {
+                    Button("Open macOS Keyboard Settings") {
+                        keyboardLayout.openKeyboardSettings()
+                    }
+                    Spacer()
+                    if status.isInstalledInUser && !status.isInstalledInSystem {
+                        Button("Remove User Layout", role: .destructive) {
+                            keyboardLayout.uninstallUserLayout()
+                        }
+                    }
+                    Button("Refresh") {
+                        keyboardLayout.refresh()
+                    }
+                }
+            }
+
+            Section("Behavior") {
+                Toggle("Activate AltGr WEur v1.5 automatically at launch", isOn: $preferences.autoActivateAltGrWEur)
+                Toggle("Reserve Right Option (AltGr) for typing symbols (¡ ² ³ |)", isOn: $preferences.reserveRightOptionForAltGr)
+                Text("When enabled, Right Option stays dedicated to AltGr WEur characters while Left Option triggers GnomeTab shortcuts.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section("Quick Reference (AltGr / Option Layer)") {
+                shortcutRow("Umlauts (ä / ö / ü / ë / ï)", "⌥ + A / O / U / E / I")
+                shortcutRow("German Eszett (ß) & Euro (€)", "⌥ + 8   •   ⌥ + 5")
+                shortcutRow("Accents (é / è / à / ç / ñ)", "⌥ + D / R / S / C / N")
+                shortcutRow("Guillemets (« / ») & Powers (² / ³)", "⌥ + [ / ]   •   ⌥ + 2 / 3")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            keyboardLayout.refresh()
+        }
     }
 
     private var appearanceTab: some View {
