@@ -811,5 +811,33 @@ struct SwitcherLogicTests {
         #expect(extClean.count == 4)
         #expect(simulate(physical: HIDModifierUsage.leftControl, system: [], user: extClean) == HIDModifierUsage.leftCommand)
         #expect(simulate(physical: HIDModifierUsage.leftCommand, system: [], user: extClean) == HIDModifierUsage.leftControl)
+
+        // 5. Built-in MacBook with Control selected as Copy/Paste key (both with and without System Settings swap):
+        let macCtrlDesired = ModifierRemapper.macBookKeyboardMappings(copyPasteKey: .control)
+        let macCtrlWithSys = ModifierRemapper.composeUserKeyMapping(desired: macCtrlDesired, systemPairs: sysCtrlCmdSwap)
+        #expect(simulate(physical: HIDModifierUsage.appleFn, system: sysCtrlCmdSwap, user: macCtrlWithSys) == HIDModifierUsage.appleFn)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: sysCtrlCmdSwap, user: macCtrlWithSys) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftOption, system: sysCtrlCmdSwap, user: macCtrlWithSys) == HIDModifierUsage.leftControl)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: sysCtrlCmdSwap, user: macCtrlWithSys) == HIDModifierUsage.leftOption)
+
+        let macCtrlClean = ModifierRemapper.composeUserKeyMapping(desired: macCtrlDesired, systemPairs: [])
+        #expect(simulate(physical: HIDModifierUsage.appleFn, system: [], user: macCtrlClean) == HIDModifierUsage.appleFn)
+        #expect(simulate(physical: HIDModifierUsage.leftControl, system: [], user: macCtrlClean) == HIDModifierUsage.leftCommand)
+        #expect(simulate(physical: HIDModifierUsage.leftOption, system: [], user: macCtrlClean) == HIDModifierUsage.leftControl)
+        #expect(simulate(physical: HIDModifierUsage.leftCommand, system: [], user: macCtrlClean) == HIDModifierUsage.leftOption)
+
+        // 6. External Bluetooth keyboard with zero/missing LocationID produces clean hidutil matching JSON:
+        let btKB = ConnectedHIDKeyboard(
+            registryID: 999,
+            builtIn: false,
+            vendorID: 0x046D,
+            productID: 0xB35B,
+            locationID: 0,
+            productName: "MX Keys",
+            systemModifierPairs: []
+        )
+        #expect(btKB.hidutilMatchJSON.contains(#""Built-In":false"#))
+        #expect(btKB.hidutilMatchJSON.contains(#""VendorID":1133"#))
+        #expect(!btKB.hidutilMatchJSON.contains("LocationID"))
     }
 }

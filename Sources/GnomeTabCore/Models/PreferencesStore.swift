@@ -36,6 +36,7 @@ public final class PreferencesStore: ObservableObject {
         static let reserveRightOptionForAltGr = "gnometab.reserveRightOptionForAltGr"
         static let externalKeyboardLinuxModifiers = "gnometab.externalKeyboardLinuxModifiers"
         static let macBookKeyboardLinuxModifiers = "gnometab.macBookKeyboardLinuxModifiers"
+        static let macBookCopyPasteKey = "gnometab.macBookCopyPasteKey"
         static let didInitializeLaunchAtLogin = "gnometab.didInitializeLaunchAtLogin"
     }
 
@@ -147,6 +148,10 @@ public final class PreferencesStore: ObservableObject {
         didSet { defaults.set(macBookKeyboardLinuxModifiers, forKey: Keys.macBookKeyboardLinuxModifiers) }
     }
 
+    @Published public var macBookCopyPasteKey: MacBookCopyPasteKey {
+        didSet { defaults.set(macBookCopyPasteKey.rawValue, forKey: Keys.macBookCopyPasteKey) }
+    }
+
     @Published public var launchAtLogin: Bool = false
 
     public init(defaults: UserDefaults = .standard) {
@@ -185,6 +190,8 @@ public final class PreferencesStore: ObservableObject {
         self.reserveRightOptionForAltGr = defaults.object(forKey: Keys.reserveRightOptionForAltGr) as? Bool ?? false
         self.externalKeyboardLinuxModifiers = defaults.object(forKey: Keys.externalKeyboardLinuxModifiers) as? Bool ?? false
         self.macBookKeyboardLinuxModifiers = defaults.object(forKey: Keys.macBookKeyboardLinuxModifiers) as? Bool ?? false
+        self.macBookCopyPasteKey = defaults.string(forKey: Keys.macBookCopyPasteKey)
+            .flatMap(MacBookCopyPasteKey.init(rawValue:)) ?? .fn
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             if defaults.object(forKey: Keys.didInitializeLaunchAtLogin) == nil {
@@ -241,6 +248,7 @@ public final class PreferencesStore: ObservableObject {
         reserveRightOptionForAltGr = false
         externalKeyboardLinuxModifiers = false
         macBookKeyboardLinuxModifiers = false
+        macBookCopyPasteKey = .fn
         setLaunchAtLogin(true)
     }
 }

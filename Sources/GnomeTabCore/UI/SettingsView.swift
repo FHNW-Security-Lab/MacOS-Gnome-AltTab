@@ -220,14 +220,14 @@ public struct SettingsView: View {
 
     private var keyRemapTab: some View {
         Form {
-            Section("External Keyboards (All USB & Bluetooth)") {
-                Toggle("Linux-style modifiers on external keyboards", isOn: $preferences.externalKeyboardLinuxModifiers)
+            Section("External Keyboards (All Current & Future USB / Bluetooth)") {
+                Toggle("Linux-style modifiers on all external keyboards", isOn: $preferences.externalKeyboardLinuxModifiers)
 
                 shortcutRow("Left Ctrl  →  ⌘ Command", "Ctrl+C / V / X / A / Z")
                 shortcutRow("Super (Win)  →  ⌃ Control", "Terminal ^C / ^D / ^R")
                 shortcutRow("Left Alt  →  ⌥ Option (Alt)", "Alt+Tab / Tiling / AltGr")
 
-                Text("Applies automatically to any connected or hot-plugged external keyboard without changing the MacBook keyboard.")
+                Text("Automatically detects and applies to every new USB or Bluetooth external keyboard connected in the future and after wake.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -235,15 +235,44 @@ public struct SettingsView: View {
             Section("Built-in MacBook Keyboard") {
                 Toggle("Linux-style modifiers on MacBook keyboard", isOn: $preferences.macBookKeyboardLinuxModifiers)
 
-                shortcutRow("Fn (corner)  →  ⌘ Command", "Copy / Paste / Cut")
-                shortcutRow("Control (⌃)  →  🌐 Fn", "Fn / Globe key")
+                Picker("Copy / Paste Key (⌘)", selection: $preferences.macBookCopyPasteKey) {
+                    ForEach(MacBookCopyPasteKey.allCases) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(!preferences.macBookKeyboardLinuxModifiers)
+
+                if preferences.macBookCopyPasteKey == .fn {
+                    shortcutRow("Fn (corner)  →  ⌘ Command", "Copy / Paste / Cut")
+                    shortcutRow("Control (⌃)  →  🌐 Fn", "Fn / Globe key")
+                } else {
+                    shortcutRow("Fn (corner)  →  🌐 Fn", "Native Fn / Globe key")
+                    shortcutRow("Control (⌃)  →  ⌘ Command", "Copy / Paste / Cut")
+                }
                 shortcutRow("Option (⌥)  →  ⌃ Control", "Terminal ^C (like Super)")
                 shortcutRow("Command (by Space)  →  ⌥ Alt", "Alt+Tab / Tiling / AltGr")
 
-                if preferences.macBookKeyboardLinuxModifiers && modifierRemapper.systemFnUsageType != 0 {
+                if preferences.macBookKeyboardLinuxModifiers && preferences.macBookCopyPasteKey == .fn && modifierRemapper.systemFnUsageType != 0 {
                     Text("Tip: Set System Settings → Keyboard → \"Press 🌐 key to\" → Do Nothing so tapping Fn doesn't open Emoji/Input popups.")
                         .font(.caption)
                         .foregroundColor(.orange)
+                }
+            }
+
+            if !modifierRemapper.connectedKeyboards.isEmpty {
+                Section("Detected Keyboards") {
+                    ForEach(modifierRemapper.connectedKeyboards) { kb in
+                        HStack {
+                            Image(systemName: kb.builtIn ? "laptopcomputer" : "keyboard")
+                                .foregroundColor(.secondary)
+                            Text(kb.productName)
+                            Spacer()
+                            Text(kb.builtIn ? "Built-in" : "External")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 }
             }
 

@@ -34,7 +34,8 @@ public enum HIDModifierUsage {
 }
 
 /// Snapshot of a connected macOS HID keyboard service discovered via IORegistry.
-public struct ConnectedHIDKeyboard: Equatable, Sendable {
+public struct ConnectedHIDKeyboard: Equatable, Identifiable, Sendable {
+    public var id: UInt64 { registryID }
     public let registryID: UInt64
     public let builtIn: Bool
     public let vendorID: Int?
@@ -49,9 +50,9 @@ public struct ConnectedHIDKeyboard: Equatable, Sendable {
             "\"DeviceUsagePage\":1",
             "\"DeviceUsage\":6"
         ]
-        if let vendorID { parts.append("\"VendorID\":\(vendorID)") }
-        if let productID { parts.append("\"ProductID\":\(productID)") }
-        if let locationID { parts.append("\"LocationID\":\(locationID)") }
+        if let vendorID, vendorID > 0 { parts.append("\"VendorID\":\(vendorID)") }
+        if let productID, productID > 0 { parts.append("\"ProductID\":\(productID)") }
+        if let locationID, locationID != 0 { parts.append("\"LocationID\":\(locationID)") }
         return "{\(parts.joined(separator: ","))}"
     }
 }
@@ -60,6 +61,8 @@ public struct ConnectedHIDKeyboard: Equatable, Sendable {
 /// and the Built-in MacBook keyboard via Apple's official `hidutil` / IOKit HID `UserKeyMapping`.
 /// Automatically reads each keyboard's active macOS System Settings `HIDKeyboardModifierMappingPairs`
 /// and computes `UserKeyMapping = desired ∘ system⁻¹` so System Settings swaps never double-swap or invert keys.
+/// Watches both `IOHIDEventService` IORegistry arrival notifications and `IOHIDManager` hot-plug events
+/// so any new USB or Bluetooth external keyboard connected in the future is remapped automatically.
 public final class ModifierRemapper: ObservableObject {
     public static let shared = ModifierRemapper()
 
@@ -84,23 +87,46 @@ public final class ModifierRemapper: ObservableObject {
         HIDKeyMappingPair(src: HIDModifierUsage.rightCommand, dst: HIDModifierUsage.rightControl)
     ]
 
-    /// Linux-style Built-in MacBook Keyboard mapping (physical key -> desired macOS modifier):
-    /// - Physical Fn (corner)        -> Left Command (⌘) for Copy/Paste/Cut (same corner as PC Left Ctrl)
-    /// - Physical Control (2nd)      -> Fn / Globe (🌐)
-    /// - Physical Option (3rd)       -> Left Control (⌃) for Terminal ^C (matching PC Super)
-    /// - Physical Command (by Space) -> Left Option / Alt (⌥) for Alt+Tab, Tiling & AltGr (matching PC Left Alt)
-    public static let macBookKeyboardMappings: [HIDKeyMappingPair] = [
-        HIDKeyMappingPair(src: HIDModifierUsage.appleFn, dst: HIDModifierUsage.leftCommand),
-        HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.appleFn),
-        HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl),
-        HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftOption)
-    ]
+    /// Default built-in MacBook keyboard mapping with Fn as Copy/Paste (kept for compatibility).
+    public static let macBookKeyboardMappings: [HIDKeyMappingPair] = macBookKeyboardMappings(copyPasteKey: .fn)
+
+    /// Linux-style Built-in MacBook Keyboard mapping supporting either `Fn` or `Control` as the Copy/Paste (`⌘ Command`) key:
+    /// - `.fn`:
+    ///   - Physical Fn (corner)        -> Left Command (⌘) Copy/Paste/Cut
+    ///   - Physical Control (2nd)      -> Fn / Globe (🌐)
+    ///   - Physical Option (3rd)       -> Left Control (⌃) Terminal ^C
+    ///   - Physical Command (by Space) -> Left Option / Alt (⌥) Alt+Tab & Tiling
+    /// - `.control`:
+    ///   - Physical Fn (corner)        -> untouched native Fn / Globe (🌐)
+    ///   - Physical Control (2nd)      -> Left Command (⌘) Copy/Paste/Cut
+    ///   - Physical Option (3rd)       -> Left Control (⌃) Terminal ^C
+    ///   - Physical Command (by Space) -> Left Option / Alt (⌥) Alt+Tab & Tiling
+    public static func macBookKeyboardMappings(copyPasteKey: MacBookCopyPasteKey) -> [HIDKeyMappingPair] {
+        switch copyPasteKey {
+        case .fn:
+            return [
+                HIDKeyMappingPair(src: HIDModifierUsage.appleFn, dst: HIDModifierUsage.leftCommand),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.appleFn),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftOption)
+            ]
+        case .control:
+            return [
+                HIDKeyMappingPair(src: HIDModifierUsage.leftControl, dst: HIDModifierUsage.leftCommand),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftOption, dst: HIDModifierUsage.leftControl),
+                HIDKeyMappingPair(src: HIDModifierUsage.leftCommand, dst: HIDModifierUsage.leftOption)
+            ]
+        }
+    }
 
     private let preferences: PreferencesStore
     private let workQueue = DispatchQueue(label: "com.gnometab.modifier-remapper", qos: .userInitiated)
     private var hidManager: IOHIDManager?
+    private var notifyPort: IONotificationPortRef?
+    private var serviceAddedIterator: io_iterator_t = 0
+    private var serviceRemovedIterator: io_iterator_t = 0
     private var wakeObserver: NSObjectProtocol?
-    private var hotplugDebounce: DispatchWorkItem?
+    private var pendingReapplyTasks: [DispatchWorkItem] = []
 
     public init(preferences: PreferencesStore = .shared) {
         self.preferences = preferences
@@ -194,7 +220,7 @@ public final class ModifierRemapper: ObservableObject {
         return keyboards
     }
 
-    /// Starts hot-plug & wake monitoring and applies current modifier preferences if enabled.
+    /// Starts IORegistry `IOHIDEventService` + `IOHIDManager` hot-plug & wake monitoring and applies current preferences.
     public func startMonitoring() {
         stopMonitoring()
         refreshDiagnostics()
@@ -205,10 +231,62 @@ public final class ModifierRemapper: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.scheduleReapply()
+            self?.scheduleHotplugReapply()
         }
 
-        // Watch USB/Bluetooth keyboard attach events so newly plugged-in external keyboards get remapped automatically.
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+
+        // 1. IORegistry notification firing the exact moment any new USB/Bluetooth IOHIDEventService comes online or disconnects.
+        if let port = IONotificationPortCreate(kIOMainPortDefault) {
+            notifyPort = port
+            let runLoopSource = IONotificationPortGetRunLoopSource(port).takeUnretainedValue()
+            CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .defaultMode)
+
+            let addedCallback: IOServiceMatchingCallback = { ctx, iterator in
+                var sawKeyboard = false
+                while case let svc = IOIteratorNext(iterator), svc != 0 {
+                    let page = IORegistryEntryCreateCFProperty(svc, "PrimaryUsagePage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+                    let usage = IORegistryEntryCreateCFProperty(svc, "PrimaryUsage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+                    if page == 1 && usage == 6 {
+                        sawKeyboard = true
+                    }
+                    IOObjectRelease(svc)
+                }
+                if sawKeyboard, let ctx {
+                    let remapper = Unmanaged<ModifierRemapper>.fromOpaque(ctx).takeUnretainedValue()
+                    remapper.scheduleHotplugReapply()
+                }
+            }
+
+            let removedCallback: IOServiceMatchingCallback = { ctx, iterator in
+                while case let svc = IOIteratorNext(iterator), svc != 0 {
+                    IOObjectRelease(svc)
+                }
+                if let ctx {
+                    let remapper = Unmanaged<ModifierRemapper>.fromOpaque(ctx).takeUnretainedValue()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        remapper.refreshDiagnostics()
+                    }
+                }
+            }
+
+            if let matchAdd = IOServiceMatching("IOHIDEventService") {
+                IOServiceAddMatchingNotification(port, kIOFirstMatchNotification, matchAdd, addedCallback, refcon, &serviceAddedIterator)
+                // Drain initial iterator to arm the notification.
+                while case let svc = IOIteratorNext(serviceAddedIterator), svc != 0 {
+                    IOObjectRelease(svc)
+                }
+            }
+
+            if let matchRemove = IOServiceMatching("IOHIDEventService") {
+                IOServiceAddMatchingNotification(port, kIOTerminatedNotification, matchRemove, removedCallback, refcon, &serviceRemovedIterator)
+                while case let svc = IOIteratorNext(serviceRemovedIterator), svc != 0 {
+                    IOObjectRelease(svc)
+                }
+            }
+        }
+
+        // 2. Secondary IOHIDManager watcher covering raw USB/Bluetooth keyboard attach events.
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let matchDict: [String: Any] = [
             kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
@@ -216,12 +294,11 @@ public final class ModifierRemapper: ObservableObject {
         ]
         IOHIDManagerSetDeviceMatching(manager, matchDict as CFDictionary)
 
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, _, _, _ in
             guard let ctx else { return }
             let remapper = Unmanaged<ModifierRemapper>.fromOpaque(ctx).takeUnretainedValue()
             DispatchQueue.main.async {
-                remapper.scheduleReapply()
+                remapper.scheduleHotplugReapply()
             }
         }, refcon)
 
@@ -231,11 +308,22 @@ public final class ModifierRemapper: ObservableObject {
     }
 
     public func stopMonitoring() {
-        hotplugDebounce?.cancel()
-        hotplugDebounce = nil
+        cancelPendingReapplies()
         if let obs = wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
             wakeObserver = nil
+        }
+        if serviceAddedIterator != 0 {
+            IOObjectRelease(serviceAddedIterator)
+            serviceAddedIterator = 0
+        }
+        if serviceRemovedIterator != 0 {
+            IOObjectRelease(serviceRemovedIterator)
+            serviceRemovedIterator = 0
+        }
+        if let port = notifyPort {
+            IONotificationPortDestroy(port)
+            notifyPort = nil
         }
         if let manager = hidManager {
             IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
@@ -249,14 +337,15 @@ public final class ModifierRemapper: ObservableObject {
     public func applyCurrentPreferences(clearDisabled: Bool = true) {
         let externalEnabled = preferences.externalKeyboardLinuxModifiers
         let macBookEnabled = preferences.macBookKeyboardLinuxModifiers
+        let copyPasteKey = preferences.macBookCopyPasteKey
 
         workQueue.async { [weak self] in
             guard let self else { return }
             let devices = Self.discoverConnectedKeyboards()
+            let macBookDesired = Self.macBookKeyboardMappings(copyPasteKey: copyPasteKey)
             var errors: [String] = []
 
             if devices.isEmpty {
-                // Fallback if IORegistry discovery returned nothing.
                 if externalEnabled {
                     if let err = self.runHidutil(matching: Self.externalKeyboardMatchJSON, mappings: Self.externalKeyboardMappings) {
                         errors.append("External: \(err)")
@@ -266,7 +355,7 @@ public final class ModifierRemapper: ObservableObject {
                 }
 
                 if macBookEnabled {
-                    if let err = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: Self.macBookKeyboardMappings) {
+                    if let err = self.runHidutil(matching: Self.macBookKeyboardMatchJSON, mappings: macBookDesired) {
                         errors.append("MacBook: \(err)")
                     }
                 } else if clearDisabled {
@@ -277,7 +366,7 @@ public final class ModifierRemapper: ObservableObject {
                     if device.builtIn {
                         if macBookEnabled {
                             let composed = Self.composeUserKeyMapping(
-                                desired: Self.macBookKeyboardMappings,
+                                desired: macBookDesired,
                                 systemPairs: device.systemModifierPairs
                             )
                             if let err = self.runHidutil(matching: device.hidutilMatchJSON, mappings: composed) {
@@ -395,14 +484,26 @@ public final class ModifierRemapper: ObservableObject {
         lastStatusMessage = "Cleared saved macOS modifier overrides (active swaps are automatically compensated)."
     }
 
-    private func scheduleReapply() {
+    /// Staged re-apply (0.4s for USB + 1.8s for slower Bluetooth / dock / KVM keyboards) whenever any keyboard connects or system wakes.
+    private func scheduleHotplugReapply() {
+        refreshDiagnostics()
         guard preferences.externalKeyboardLinuxModifiers || preferences.macBookKeyboardLinuxModifiers else { return }
-        hotplugDebounce?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            self?.applyCurrentPreferences(clearDisabled: false)
+        cancelPendingReapplies()
+
+        for delay in [0.4, 1.8] {
+            let item = DispatchWorkItem { [weak self] in
+                self?.applyCurrentPreferences(clearDisabled: false)
+            }
+            pendingReapplyTasks.append(item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         }
-        hotplugDebounce = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+    }
+
+    private func cancelPendingReapplies() {
+        for task in pendingReapplyTasks {
+            task.cancel()
+        }
+        pendingReapplyTasks.removeAll()
     }
 
     @discardableResult

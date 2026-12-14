@@ -22,8 +22,8 @@
   - Enabled by default (`Settings → Scrolling` or menu bar) to reverse **Mouse** scroll wheel independently of your **Trackpad (Touchpad)** — keeping Natural scrolling on the trackpad and Traditional scrolling on external mice, with per-axis vertical/horizontal toggles.
 - **Per-Keyboard Linux Modifier Remapping (`Settings → Key Remap`)**:
   - Separate opt-in toggles (OFF by default, independent of keyboard layout) powered by macOS's native per-device HID `UserKeyMapping` (`hidutil`) with automatic USB/Bluetooth hot-plug and wake re-application:
-    - **External Keyboards (All USB & Bluetooth)**: `Left Ctrl → ⌘ Command` (Copy/Paste/Cut `Ctrl+C/V/X/A/Z`), `Super (Win) → ⌃ Control` (Terminal `^C`), `Left Alt → ⌥ Option/Alt` (Alt+Tab & Tiling).
-    - **Built-in MacBook Keyboard**: `Fn (corner) → ⌘ Command`, `Control → 🌐 Fn`, `Option → ⌃ Control`, `Command (beside Space) → ⌥ Alt`.
+    - **External Keyboards (All Current & Future USB & Bluetooth)**: `Left Ctrl → ⌘ Command` (Copy/Paste/Cut `Ctrl+C/V/X/A/Z`), `Super (Win) → ⌃ Control` (Terminal `^C`), `Left Alt → ⌥ Option/Alt` (Alt+Tab & Tiling). Watches IORegistry `IOHIDEventService` arrival + `IOHIDManager` hot-plug events so every newly connected USB or Bluetooth keyboard is remapped automatically.
+    - **Built-in MacBook Keyboard**: Choose either **`Fn` (corner)** or **`Control (⌃)`** as your Copy/Paste (`⌘`) key, with `Option → ⌃ Control` and `Command (beside Space) → ⌥ Alt`.
 - **Bundled AltGr WEur v1.6 Keyboard Layout (`Settings → Layout`)**:
   - Separate opt-in layout (OFF by default) bundling **AltGr WEur v1.6** (with **`⌥+S → ß`** and **`⇧⌥+S → ẞ`** in addition to `⌥+8 → ß`) + EU flag icon inside `GnomeTab.app`.
   - One-click **Install & Set Default** / **Make Sole Default Layout** installs to `~/Library/Keyboard Layouts` (no admin password needed), promotes it to macOS's `#1` default layout in `com.apple.HIToolbox`, and activates immediately.
@@ -34,7 +34,7 @@
 
 Download the latest release from [GitHub Releases](https://github.com/FHNW-Security-Lab/MacOS-Gnome-AltTab/releases):
 
-1. Download `GnomeTab-v1.4.1-macos-arm64.dmg` (or `GnomeTab-v1.4.1-macos-arm64.zip`).
+1. Download `GnomeTab-v1.4.2-macos-arm64.dmg` (or `GnomeTab-v1.4.2-macos-arm64.zip`).
 2. Drag `GnomeTab.app` into `/Applications`.
 3. Because the release is ad-hoc signed (not notarized with an Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
    ```bash

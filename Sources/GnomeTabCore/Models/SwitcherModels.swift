@@ -146,6 +146,21 @@ public enum WindowTileAction: String, CaseIterable, Equatable, Sendable {
     case rightThird
 }
 
+/// Which physical key on the built-in MacBook keyboard acts as Copy/Paste (⌘ Command) when Linux remapping is enabled.
+public enum MacBookCopyPasteKey: String, CaseIterable, Codable, Identifiable, Sendable {
+    case fn = "fn"
+    case control = "control"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .fn: return "Fn (bottom-left corner)"
+        case .control: return "Control (⌃)"
+        }
+    }
+}
+
 /// Represents a single macOS window belonging to an application.
 public struct WindowItem: Identifiable, Equatable {
     public let id: String

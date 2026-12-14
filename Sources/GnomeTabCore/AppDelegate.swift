@@ -75,10 +75,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         preferences.$externalKeyboardLinuxModifiers
-            .combineLatest(preferences.$macBookKeyboardLinuxModifiers)
+            .combineLatest(preferences.$macBookKeyboardLinuxModifiers, preferences.$macBookCopyPasteKey)
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.modifierRemapper.applyCurrentPreferences(clearDisabled: true)
             }
             .store(in: &cancellables)
