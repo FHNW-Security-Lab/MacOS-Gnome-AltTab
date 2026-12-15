@@ -1,11 +1,118 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Darwin
 import Foundation
 
 // Standard ApplicationServices/HIServices symbol mapping an AXUIElement window to its exact CGWindowID.
 @_silgen_name("_AXUIElementGetWindow")
 private func _AXUIElementGetWindow(_ element: AXUIElement, _ outWindowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+/// Dynamic bridge to macOS SkyLight / HIServices single-window activation APIs.
+/// Unlike `NSRunningApplication.activate()` or `AXFrontmost = true` (which raise ALL windows of an app),
+/// `_SLPSSetFrontProcessWithOptions` with `kCPSUserGenerated` (0x200) + `SLPSPostEventRecordTo` raises
+/// and focuses ONLY the specific `CGWindowID`, leaving sibling windows of the same app at their current Z-order.
+public enum SkyLightWindowFocus {
+    private typealias GetProcessForPIDFn = @convention(c) (pid_t, UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
+    private typealias SetFrontProcessWithOptionsFn = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UInt32) -> OSStatus
+    private typealias SLPSSetFrontProcessWithOptionsFn = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
+    private typealias SLPSPostEventRecordToFn = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
+
+    /// `kCPSUserGenerated` (0x200): focuses only the specified `wid` without raising sibling windows.
+    public static let modeUserGenerated: UInt32 = 0x200
+    /// `kSetFrontProcessFrontWindowOnly` (0x01): HIServices fallback flag to raise only the front window.
+    private static let frontWindowOnlyOption: UInt32 = 0x01
+
+    private static let skyLightHandle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+        RTLD_LAZY
+    )
+    private static let hiServicesHandle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/HIServices",
+        RTLD_LAZY
+    )
+
+    private static let getProcessForPID: GetProcessForPIDFn? = hiServicesHandle
+        .flatMap { dlsym($0, "GetProcessForPID") }
+        .map { unsafeBitCast($0, to: GetProcessForPIDFn.self) }
+
+    private static let setFrontProcessWithOptions: SetFrontProcessWithOptionsFn? = hiServicesHandle
+        .flatMap { dlsym($0, "SetFrontProcessWithOptions") }
+        .map { unsafeBitCast($0, to: SetFrontProcessWithOptionsFn.self) }
+
+    private static let slpsSetFrontProcessWithOptions: SLPSSetFrontProcessWithOptionsFn? = skyLightHandle
+        .flatMap { dlsym($0, "_SLPSSetFrontProcessWithOptions") }
+        .map { unsafeBitCast($0, to: SLPSSetFrontProcessWithOptionsFn.self) }
+
+    private static let slpsPostEventRecordTo: SLPSPostEventRecordToFn? = skyLightHandle
+        .flatMap { dlsym($0, "SLPSPostEventRecordTo") }
+        .map { unsafeBitCast($0, to: SLPSPostEventRecordToFn.self) }
+
+    public static var isAvailable: Bool {
+        getProcessForPID != nil && slpsSetFrontProcessWithOptions != nil && slpsPostEventRecordTo != nil
+    }
+
+    /// Builds the 248-byte (`0xf8`) SkyLight focus event record used by `SLPSPostEventRecordTo` to make
+    /// a specific window the key window inside Chromium/Brave/Electron/AppKit apps without raising sibling windows.
+    public static func buildKeyWindowEventRecord(windowID: CGWindowID, eventKind: UInt8) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 0xf8)
+        bytes[0x04] = 0xf8
+        bytes[0x08] = eventKind
+        for i in 0x20..<0x30 {
+            bytes[i] = 0xff
+        }
+        bytes[0x3a] = 0x10
+        var wid = windowID
+        withUnsafeBytes(of: &wid) { raw in
+            for (offset, byte) in raw.enumerated() {
+                bytes[0x3c + offset] = byte
+            }
+        }
+        return bytes
+    }
+
+    /// Focuses and raises ONLY the specified `windowID` of `pid`, keeping all other windows of `pid`
+    /// at their existing Z-order behind other applications. Returns `true` if SkyLight succeeded.
+    @discardableResult
+    public static func focusSingleWindow(pid: pid_t, windowID: CGWindowID) -> Bool {
+        guard windowID != 0,
+              let getPSN = getProcessForPID,
+              let setFront = slpsSetFrontProcessWithOptions,
+              let postRecord = slpsPostEventRecordTo else {
+            return false
+        }
+
+        var psn = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: 0)
+        guard getPSN(pid, &psn) == noErr else { return false }
+
+        let frontErr = setFront(&psn, windowID, modeUserGenerated)
+        guard frontErr == .success else { return false }
+
+        var downRecord = buildKeyWindowEventRecord(windowID: windowID, eventKind: 0x01)
+        _ = downRecord.withUnsafeMutableBufferPointer { buf in
+            postRecord(&psn, buf.baseAddress!)
+        }
+
+        var upRecord = buildKeyWindowEventRecord(windowID: windowID, eventKind: 0x02)
+        _ = upRecord.withUnsafeMutableBufferPointer { buf in
+            postRecord(&psn, buf.baseAddress!)
+        }
+
+        return true
+    }
+
+    /// HIServices fallback that activates only the frontmost window of `pid` (never all windows).
+    @discardableResult
+    public static func focusFrontWindowOnlyFallback(pid: pid_t) -> Bool {
+        guard let getPSN = getProcessForPID,
+              let setFront = setFrontProcessWithOptions else {
+            return false
+        }
+        var psn = ProcessSerialNumber(highLongOfPSN: 0, lowLongOfPSN: 0)
+        guard getPSN(pid, &psn) == noErr else { return false }
+        return setFront(&psn, frontWindowOnlyOption) == noErr
+    }
+}
 
 public struct AXWindowSnapshot {
     public let element: AXUIElement
@@ -190,7 +297,9 @@ public enum AccessibilityBridge {
         return AXValueGetValue(axValue, .cgSize, &sz) ? sz : nil
     }
 
-    /// Activates an application and brings a specific window (if provided) to the front, un-minimizing as needed.
+    /// Activates ONLY the selected window (if provided), keeping sibling windows of the same app
+    /// at their current Z-order behind other apps. Falls back to standard app activation only when
+    /// the app has no open windows to focus.
     public static func activate(app: AppGroup, window: WindowItem?) {
         guard let runningApp = NSRunningApplication(processIdentifier: app.pid) else { return }
 
@@ -198,40 +307,59 @@ public enum AccessibilityBridge {
             runningApp.unhide()
         }
 
-        let appElement = AXUIElementCreateApplication(app.pid)
-        AXUIElementSetMessagingTimeout(appElement, 0.4)
-
         var targetElement = window?.axElement
 
-        // If the window came from CGWindowList (e.g. another Space), try resolving its live AXUIElement.
+        // If the window came from CGWindowList (e.g. instant discovery or another Space), try resolving its live AXUIElement.
         if targetElement == nil, let wid = window?.windowID, wid != 0 {
             targetElement = windows(for: app.pid).first(where: { $0.windowID == wid })?.element
         }
 
+        let resolvedWID: CGWindowID = {
+            if let wid = window?.windowID, wid != 0 { return wid }
+            if let element = targetElement { return windowID(for: element) }
+            return 0
+        }()
+
         let wasMinimized = window?.isMinimized ?? false
 
-        if let element = targetElement {
-            if wasMinimized {
-                AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        if let element = targetElement, wasMinimized {
+            AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+
+        // Fast path: raise and focus ONLY this single window via SkyLight (never pulling sibling windows forward).
+        if resolvedWID != 0, SkyLightWindowFocus.focusSingleWindow(pid: app.pid, windowID: resolvedWID) {
+            if let element = targetElement {
+                AXUIElementSetMessagingTimeout(element, 0.25)
+                AXUIElementPerformAction(element, kAXRaiseAction as CFString)
             }
+
+            if wasMinimized {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    _ = SkyLightWindowFocus.focusSingleWindow(pid: app.pid, windowID: resolvedWID)
+                    if let element = targetElement {
+                        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+                    }
+                }
+            }
+            return
+        }
+
+        // Secondary single-window fallback if SkyLight is unavailable or window has no CGWindowID.
+        if let element = targetElement {
             AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
             AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+            if !SkyLightWindowFocus.focusFrontWindowOnlyFallback(pid: app.pid) {
+                runningApp.activate()
+            }
+            return
         }
 
-        // Bring application frontmost reliably from an accessory process.
+        // Windowless app (e.g. menu bar only): activate the application normally.
+        let appElement = AXUIElementCreateApplication(app.pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.4)
         AXUIElementSetAttributeValue(appElement, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         runningApp.activate()
-
-        // Re-raise the specific window briefly after activation so it stays above sibling windows of the same app
-        // (and settles cleanly after macOS un-minimize transitions).
-        if let element = targetElement {
-            let delay: TimeInterval = wasMinimized ? 0.08 : 0.02
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
-                AXUIElementPerformAction(element, kAXRaiseAction as CFString)
-            }
-        }
     }
 
     /// Closes a window via its AXCloseButton if available. Returns true if the close action succeeded.

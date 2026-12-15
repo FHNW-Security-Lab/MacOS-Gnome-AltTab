@@ -924,4 +924,28 @@ struct SwitcherLogicTests {
         ))
         #expect(!ModifierRemapper.mappingsMatch(sysCtrlCmdSwap, []))
     }
+
+    @Test("SkyLightWindowFocus resolves symbols and builds valid 248-byte single-window focus event records")
+    func skyLightSingleWindowFocusRecordAndAvailability() {
+        #expect(SkyLightWindowFocus.isAvailable)
+        #expect(SkyLightWindowFocus.modeUserGenerated == 0x200)
+
+        let wid: CGWindowID = 0x12345678
+        let down = SkyLightWindowFocus.buildKeyWindowEventRecord(windowID: wid, eventKind: 0x01)
+        let up = SkyLightWindowFocus.buildKeyWindowEventRecord(windowID: wid, eventKind: 0x02)
+
+        #expect(down.count == 0xf8)
+        #expect(down[0x04] == 0xf8)
+        #expect(down[0x08] == 0x01)
+        #expect(up[0x08] == 0x02)
+        #expect(down[0x3a] == 0x10)
+        for i in 0x20..<0x30 {
+            #expect(down[i] == 0xff)
+        }
+        // Little-endian CGWindowID at offset 0x3c..0x3f
+        #expect(down[0x3c] == 0x78)
+        #expect(down[0x3d] == 0x56)
+        #expect(down[0x3e] == 0x34)
+        #expect(down[0x3f] == 0x12)
+    }
 }
